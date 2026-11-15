@@ -64,7 +64,7 @@ def certificate_pdf(cert):
     c.setFont("Helvetica", 13)
     c.drawCentredString(w / 2, h - 250, "a réussi l'examen final théorique de la formation")
     c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(w / 2, h - 275, f"{cert.training_name} - Permis {cert.category}")
+    c.drawCentredString(w / 2, h - 275, f"{cert.training_name} - Permis de conduire {cert.category}")
     c.setFont("Helvetica", 13)
     c.drawCentredString(w / 2, h - 305, f"Score : {cert.score}  -  Taux de réussite : {cert.percent} %")
     c.drawCentredString(w / 2, h - 325, f"Délivré le {cert.issued_at:%d/%m/%Y}")

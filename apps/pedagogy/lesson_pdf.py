@@ -72,7 +72,7 @@ def build_lesson_pdf(chapter, section, number, title, html_text, image_bytes=Non
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
-                            title=title, author="Auto-Ecole Akwaba Treich", subject="Code de la route")
+                            title=title, author="Auto-École Akwaba Treichville", subject="Code de la route")
     W = A4[0] - 36 * mm
 
     # Fil d'Ariane façon onglets
@@ -118,7 +118,7 @@ def build_lesson_pdf(chapter, section, number, title, html_text, image_bytes=Non
         canvas.rect(0, A4[1] - 5 * mm, A4[0], 5 * mm, stroke=0, fill=1)
         canvas.setFont("Helvetica", 8.5)
         canvas.setFillColor(colors.HexColor("#6B7280"))
-        canvas.drawString(18 * mm, 10 * mm, "Auto-Ecole Akwaba Treich - Code de la route")
+        canvas.drawString(18 * mm, 10 * mm, "Auto-École Akwaba Treichville - Code de la route")
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"{chapter} — {section}")
         canvas.restoreState()
 
@@ -150,7 +150,7 @@ def build_lesson_pdf_v2(chapter, section, number, title, blocks, images=None):
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
-                            title=title, author="Auto-Ecole Akwaba Treich", subject="Code de la route")
+                            title=title, author="Auto-École Akwaba Treichville", subject="Code de la route")
     W = A4[0] - 36 * mm
 
     crumb_tbl = Table([[Paragraph(chapter.upper(), crumb), Paragraph(section.upper(), crumb)]],
@@ -381,7 +381,7 @@ def build_lesson_pdf_v2(chapter, section, number, title, blocks, images=None):
         canvas.rect(0, A4[1] - 5 * mm, A4[0], 5 * mm, stroke=0, fill=1)
         canvas.setFont("Helvetica", 8.5)
         canvas.setFillColor(colors.HexColor("#6B7280"))
-        canvas.drawString(18 * mm, 10 * mm, "Auto-Ecole Akwaba Treich - Code de la route")
+        canvas.drawString(18 * mm, 10 * mm, "Auto-École Akwaba Treichville - Code de la route")
         canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"{chapter} — {section}")
         canvas.restoreState()
 

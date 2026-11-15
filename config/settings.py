@@ -131,7 +131,7 @@ EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Akwaba Auto-École <no-reply@ae-akwabatreich.com>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Auto-École Akwaba Treichville <no-reply@ae-akwabatreich.com>")
 
 # Sécurité
 MAX_LOGIN_ATTEMPTS = 5
@@ -196,3 +196,11 @@ TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_SMS_FROM = os.environ.get("TWILIO_SMS_FROM", "")
 TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "")
+
+# --- Mises à jour de l'application mobile (GET /api/public/app-version/) ---
+# Version la plus récente publiée / version minimale supportée (en dessous : mise à jour obligatoire).
+APP_LATEST_VERSION = os.environ.get("APP_LATEST_VERSION", "1.0.0")
+APP_MIN_VERSION = os.environ.get("APP_MIN_VERSION", "1.0.0")
+APP_STORE_URL_ANDROID = os.environ.get("APP_STORE_URL_ANDROID", "https://play.google.com/store/apps/details?id=ci.akwaba.autoecole")
+APP_STORE_URL_IOS = os.environ.get("APP_STORE_URL_IOS", "")
+APP_UPDATE_MESSAGE = os.environ.get("APP_UPDATE_MESSAGE", "Une nouvelle version de l'application Auto-École Akwaba Treichville est disponible.")

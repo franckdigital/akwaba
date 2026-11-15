@@ -244,7 +244,7 @@ def build_order(user, plan, data):
     if plan.audience == "school" and plan.school_id is not None:
         raise ValidationError({"plan": "Plan invalide."})
     if learner and plan.category and plan.category != learner.category:
-        raise ValidationError({"plan": f"Ce plan est réservé au permis {plan.category}."})
+        raise ValidationError({"plan": f"Ce plan est réservé au permis de conduire {plan.category}."})
 
     # §B — décision produit : un plan « attaché » à une offre (Plan.linked_offer, les 4 formules individuelles
     # vendables séparément depuis « mes demandes ») ne peut être souscrit qu'une fois qu'une demande de devis

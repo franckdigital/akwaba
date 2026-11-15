@@ -544,7 +544,7 @@ def analyse_workbook(fileobj, school, update_existing=False, images=None):
             problems.append("Code manquant.")
         category = rec.get("category", "").upper()
         if category not in CATS:
-            problems.append(f"Permis invalide '{rec.get('category', '')}'.")
+            problems.append(f"Permis de conduire invalide '{rec.get('category', '')}'.")
         theme = THEME_MAP.get(_norm(rec.get("theme", "")), None) if rec.get("theme") else "other"
         if theme is None:
             problems.append(f"Thème inconnu '{rec.get('theme')}'.")

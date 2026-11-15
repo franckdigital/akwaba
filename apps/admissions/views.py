@@ -158,10 +158,10 @@ class IndividualQuoteSerializer(BaseModelSerializer):
                 attrs.get("categories_to_add", getattr(self.instance, "categories_to_add", [])),
                 attrs.get("categories_expiry", getattr(self.instance, "categories_expiry", {})))
         if offer in ("theory_refresh", "practical_refresh") and not attrs.get("license_no", getattr(self.instance, "license_no", "")):
-            raise ValidationError({"license_no": "Le numéro de permis existant est requis pour cette offre."})
-        # Note : license_photo_front/license_photo_back (recto/verso du permis déjà détenu) ne sont
+            raise ValidationError({"license_no": "Le numéro de permis de conduire existant est requis pour cette offre."})
+        # Note : license_photo_front/license_photo_back (recto/verso du permis de conduire déjà détenu) ne sont
         # pertinentes que pour extension / theory_refresh / practical_refresh (pas new_license, le candidat
-        # n'ayant alors pas encore de permis). Volontairement non bloquantes ici : la secrétaire peut les
+        # n'ayant alors pas encore de permis de conduire). Volontairement non bloquantes ici : la secrétaire peut les
         # redemander lors du traitement du dossier (cf. resubmit) sans empêcher le dépôt initial de la demande.
         return attrs
 
@@ -315,7 +315,7 @@ def _my_quote_row(q, cfg, learner, request=None):
         # Champs métier de la demande : nécessaires côté candidat pour pré-remplir le formulaire de
         # correction (« Corriger ma demande ») quand status == "correction_requested".
         "id_document_type": q.id_document_type, "id_document_no": q.id_document_no, "residence": q.residence,
-        "license_no": q.license_no, "categories_requested": q.categories_requested,
+        "license_no": q.license_no, "birth_date": q.birth_date, "partner_school": q.partner_school, "categories_requested": q.categories_requested,
         "categories_held": q.categories_held, "categories_expiry": q.categories_expiry,
         "categories_to_add": q.categories_to_add,
         "license_photo_front": _file_url(q.license_photo_front, request),
@@ -336,7 +336,7 @@ class MyQuoteCreateSerializer(BaseModelSerializer):
 
     class Meta:
         model = IndividualQuote
-        fields = ["offer", "id_document_type", "id_document_no", "residence", "categories_requested",
+        fields = ["offer", "id_document_type", "id_document_no", "residence", "birth_date", "partner_school", "categories_requested",
                  "license_no", "categories_held", "categories_expiry", "categories_to_add",
                  "license_photo_front", "license_photo_back"]
 
@@ -556,6 +556,6 @@ class PublicPermitCandidateView(APIView):
         from apps.accounts.models import User
         recipients = User.objects.filter(role__in=["secretary", "director"], is_active=True, school_id=org.school_id)
         for u in recipients:
-            notify(u, "individual_quote", "Nouvelle candidature permis (organisation)",
+            notify(u, "individual_quote", "Nouvelle candidature permis de conduire (organisation)",
                   f"{candidate.first_name} {candidate.last_name} — {org.name} — {candidate.get_category_bundle_display()}")
         return Response({"detail": "Candidature enregistrée. Vous serez recontacté(e) par l'auto-école.", "id": candidate.id}, status=201)

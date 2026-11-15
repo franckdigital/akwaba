@@ -48,7 +48,7 @@ def build_pdf(course, number, total):
         canvas.line(20 * mm, 15 * mm, A4[0] - 20 * mm, 15 * mm)
         canvas.setFont("Helvetica", 8.5)
         canvas.setFillColor(colors.HexColor("#6B7280"))
-        canvas.drawString(20 * mm, 10 * mm, "Auto-Ecole Akwaba Treich - Cours de code de la route")
+        canvas.drawString(20 * mm, 10 * mm, "Auto-École Akwaba Treichville - Cours de code de la route")
         canvas.drawRightString(A4[0] - 20 * mm, 10 * mm, f"Page {doc.page}")
         canvas.setFillColor(red)
         canvas.rect(0, A4[1] - 6 * mm, A4[0], 6 * mm, stroke=0, fill=1)
@@ -56,7 +56,7 @@ def build_pdf(course, number, total):
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=20 * mm, bottomMargin=22 * mm,
-                            title=course["title"], author="Auto-Ecole Akwaba Treich", subject="Code de la route")
+                            title=course["title"], author="Auto-École Akwaba Treichville", subject="Code de la route")
     W = A4[0] - 40 * mm
     story = [Paragraph(f"COURS {number} / {total}", ParagraphStyle("kicker", fontName="Helvetica-Bold", fontSize=9, textColor=red, spaceAfter=6)),
              Paragraph(esc(course["title"]), h1), Paragraph(esc(course["summary"]) + f" &nbsp;·&nbsp; Durée indicative : {course['minutes']} min", sub)]
@@ -129,7 +129,7 @@ def cover_png(course):
     for ln in lines[:4]:
         d.text((60, y), ln, font=_font(58, True), fill=(255, 255, 255, 255))
         y += 70
-    d.text((60, h - 80), "Auto-Ecole Akwaba Treich", font=_font(26), fill=(255, 255, 255, 220))
+    d.text((60, h - 80), "Auto-École Akwaba Treichville", font=_font(26), fill=(255, 255, 255, 220))
     out = io.BytesIO()
     img.save(out, "PNG", optimize=True)
     return out.getvalue()

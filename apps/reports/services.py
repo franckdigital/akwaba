@@ -95,7 +95,7 @@ def profitability(user, params):
         if by == "training":
             k = key(learner.training_id if learner else None, learner.training.name if learner and learner.training else None)
         elif by == "category":
-            k = key(learner.category if learner else None, f"Permis {learner.category}" if learner else None)
+            k = key(learner.category if learner else None, f"Permis de conduire {learner.category}" if learner else None)
         elif by == "agency":
             k = key(learner.agency_id if learner else None, learner.agency.name if learner and learner.agency else None)
         elif by == "cohort":
@@ -259,7 +259,7 @@ def _unpaid_rows(user, params):
 
 def _training_rows(user, params):
     qs = _school_filter(scoped(Training.objects.annotate(n=Count("learners")), user, org="school__organizations"), user, params)
-    return (["Formation", "Permis", "Heures théorie", "Heures pratique", "Tarif", "Inscrits"],
+    return (["Formation", "Permis de conduire", "Heures théorie", "Heures pratique", "Tarif", "Inscrits"],
             [[t.name, t.category, t.theory_hours, t.practical_hours, int(t.price), t.n] for t in qs])
 
 
@@ -277,7 +277,7 @@ def _attempt_rows(exam):
 def _certificate_rows(user, params):
     qs = scoped(Certificate.objects.select_related("learner"), user, org="learner__organization", learner="learner__user")
     qs = _school_filter(qs, user, params)
-    return (["N°", "Titulaire", "Formation", "Permis", "Score", "Taux %", "Date", "Statut"],
+    return (["N°", "Titulaire", "Formation", "Permis de conduire", "Score", "Taux %", "Date", "Statut"],
             [[c.number, c.learner.full_name, c.training_name, c.category, c.score, float(c.percent), c.issued_at,
               c.get_status_display()] for c in qs])
 

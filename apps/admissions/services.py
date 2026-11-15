@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 CATEGORY_LABELS = dict([("A", "A"), ("B", "B"), ("C", "C"), ("D", "D"), ("E", "E"), ("OTHER", "Autre")])
 
-# §5.2 — palier de paiement : arbitrage retenu = 50 % fixe, la même pour toutes les offres (nouveau permis / recyclages).
+# §5.2 — palier de paiement : arbitrage retenu = 50 % fixe, la même pour toutes les offres (nouveau permis de conduire / recyclages).
 # Un candidat rattaché à une collectivité a accès complet (§3.1/§5.2), sans palier.
 CODE_EXAM_RATIO = Decimal("0.5")
 PRACTICAL_EXAM_RATIO = Decimal("1")
@@ -73,7 +73,7 @@ def exam_access(learner):
 
 # --------------------------------------------------------------------------- §5.3 — contenu de cours selon l'offre
 def visible_courses(learner):
-    """§5.3 : nouveau permis => cours complet ; recyclage théorique => cours des modules demandés ;
+    """§5.3 : nouveau permis de conduire => cours complet ; recyclage théorique => cours des modules demandés ;
     recyclage pratique => pas de cours théorique (séances programmées uniquement, gérées ailleurs) ;
     pas de devis rattaché (dossier créé par le staff, ou extension) => accès complet, comportement historique."""
     from apps.pedagogy.models import Course
@@ -127,7 +127,7 @@ def expired_held_categories(categories_held, categories_expiry, today=None):
 def rejection_message_for_expired_categories(expired):
     """Libellé générique avec la ou les vraies catégories expirées (arbitrage retenu : pas de texte figé « CDE »)."""
     label = "/".join(expired)
-    return f"Nous vous prions de bien vouloir revoir la validité de votre permis {label}."
+    return f"Nous vous prions de bien vouloir revoir la validité de votre permis de conduire {label}."
 
 
 def validate_extension(categories_held, categories_to_add, categories_expiry):
@@ -149,7 +149,7 @@ def compute_recycling_price(recycling_items):
 # extrait ici pour ne JAMAIS dupliquer cette liste entre les deux call-sites. Volontairement SANS les champs
 # d'identité (last_name/first_name/phone/email) : côté candidat ils restent server-controlled (dossier
 # Learner/User) ; côté staff ils sont passés en plus via `extra_fields` (cf. resubmit ci-dessous).
-RESUBMIT_FIELDS = ("id_document_type", "id_document_no", "residence", "license_no",
+RESUBMIT_FIELDS = ("id_document_type", "id_document_no", "residence", "license_no", "birth_date", "partner_school",
                    "categories_requested", "categories_held", "categories_expiry", "categories_to_add",
                    "license_photo_front", "license_photo_back")
 
@@ -190,7 +190,7 @@ def backfill_learner_from_quote_data(learner, data):
 def validate_quote_request(attrs):
     """Règles communes à tout dépôt de demande de devis individuelle — formulaire public (sans compte) ou
     dépôt authentifié par un candidat déjà connecté (§D) : anti-doublon par pièce d'identité (§3.1), cohérence
-    des catégories en cas d'extension, permis existant requis pour les recyclages. Extrait de
+    des catégories en cas d'extension, permis de conduire existant requis pour les recyclages. Extrait de
     PublicIndividualQuoteSerializer pour être réutilisé tel quel par MyQuotesView.post (§D) sans dupliquer la
     logique."""
     check_duplicate(attrs.get("id_document_no", ""))
@@ -199,7 +199,7 @@ def validate_quote_request(attrs):
         validate_extension(attrs.get("categories_held", []), attrs.get("categories_to_add", []),
                            attrs.get("categories_expiry", {}))
     if offer in ("theory_refresh", "practical_refresh") and not attrs.get("license_no"):
-        raise ValidationError({"license_no": "Le numéro de permis existant est requis pour cette offre."})
+        raise ValidationError({"license_no": "Le numéro de permis de conduire existant est requis pour cette offre."})
     return attrs
 
 
@@ -212,7 +212,7 @@ def quote_pdf_bytes(quote):
     c = canvas.Canvas(buf, pagesize=A4)
     y = h - 60
     c.setFont("Helvetica-Bold", 18)
-    c.drawString(50, y, str(quote.school) if quote.school else "Akwaba Auto-École")
+    c.drawString(50, y, str(quote.school) if quote.school else "Auto-École Akwaba Treichville")
     y -= 30
     c.setFont("Helvetica-Bold", 14)
     c.drawString(50, y, "DEVIS")
@@ -285,10 +285,10 @@ DEFAULT_QUOTE_APPROVED_BODY = ("Bonjour {prenom}, votre demande de devis a été
 DEFAULT_QUOTE_CORRECTION_DEFAULT_BODY = "Veuillez vérifier la conformité des informations de votre pièce d'identité."
 
 DEFAULT_QUOTE_QUOTED_SUBJECT = "Votre devis est disponible"
-DEFAULT_QUOTE_QUOTED_BODY = "Bonjour {prenom}, voici votre devis Akwaba Auto-École{lien_devis}\nTarif : {prix} FCFA."
+DEFAULT_QUOTE_QUOTED_BODY = "Bonjour {prenom}, voici votre devis Auto-École Akwaba Treichville{lien_devis}\nTarif : {prix} FCFA."
 
-DEFAULT_ACCOUNT_CREATED_SUBJECT = "Votre compte Akwaba Auto-École"
-DEFAULT_ACCOUNT_CREATED_BODY = ("Bonjour {prenom}, votre compte Akwaba Auto-École a été créé.\n"
+DEFAULT_ACCOUNT_CREATED_SUBJECT = "Votre compte Auto-École Akwaba Treichville"
+DEFAULT_ACCOUNT_CREATED_BODY = ("Bonjour {prenom}, votre compte Auto-École Akwaba Treichville a été créé.\n"
                                 "Identifiant (e-mail) : {email}\nMot de passe provisoire : {mot_de_passe}\n"
                                 "{code_cohorte}Connectez-vous sur l'application pour commencer, puis pensez à "
                                 "changer votre mot de passe.")
@@ -350,7 +350,7 @@ def send_quote(quote, channel):
 
 
 def send_recycling_reminders(today=None):
-    """Relance automatique et paramétrable (depuis l'admin, §3.3) des candidats déjà titulaires d'un permis.
+    """Relance automatique et paramétrable (depuis l'admin, §3.3) des candidats déjà titulaires d'un permis de conduire.
     Idempotent (à planifier chaque jour, comme send_reminders) : s'appuie sur RecyclingReminderLog pour
     ne pas relancer deux fois le même jour, et respecte l'échéance propre à chaque auto-école."""
     from apps.learners.models import Learner

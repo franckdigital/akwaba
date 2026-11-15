@@ -1,6 +1,6 @@
 """Crée un jeu de demandes de devis de démonstration COUVRANT TOUS LES SCÉNARIOS possibles (les 6 statuts
 du workflow × les 4 types d'offre, + quelques cas particuliers — convention organisation, pièce jointe
-permis, plusieurs catégories à ajouter), pour simuler le parcours complet côté candidat (« Mes demandes »,
+permis de conduire, plusieurs catégories à ajouter), pour simuler le parcours complet côté candidat (« Mes demandes »,
 QuoteWizard) et côté secrétariat (« Devis candidats », resources.jsx) sans avoir à déposer de vraies
 demandes à la main.
 
@@ -19,7 +19,7 @@ from apps.schools.models import School
 # Un scénario par (offre, statut) — 24 au total — plus quelques variantes (convention, pièce jointe,
 # extension à plusieurs catégories) pour couvrir les cas particuliers de l'affichage admin/candidat.
 ROWS = [
-    # ───────────────────────── Nouveau permis ─────────────────────────
+    # ───────────────────────── Nouveau permis de conduire ─────────────────────────
     dict(offer="new_license", id_document_no="CI0100000001", last_name="Kone", first_name="Ibrahim", phone="0700000101",
          email="ibrahim.kone@example.ci", residence="Yopougon", id_document_type="cni", categories_requested=["B"],
          status="submitted"),
@@ -47,11 +47,11 @@ ROWS = [
     dict(offer="extension", id_document_no="22CI998877", last_name="Kouassi", first_name="Yves", phone="0700000106",
          email="yves.kouassi@example.ci", residence="Treichville", id_document_type="passport", license_no="PC-220099",
          categories_held=["A"], categories_expiry={}, categories_to_add=["B"], status="correction_requested",
-         correction_note="Veuillez renseigner le type et le numéro de la pièce d'identité utilisée pour votre précédent permis."),
+         correction_note="Veuillez renseigner le type et le numéro de la pièce d'identité utilisée pour votre précédent permis de conduire."),
     dict(offer="extension", id_document_no="22CI100003", last_name="Ngatta", first_name="Paul", phone="0700000302",
          email="paul.ngatta@example.ci", residence="Yopougon", id_document_type="cni", license_no="PC-100003",
          categories_held=["B"], categories_expiry={}, categories_to_add=["C"], status="rejected",
-         reject_reason="Catégorie C non accessible : permis B détenu depuis moins de 2 ans."),
+         reject_reason="Catégorie C non accessible : permis de conduire B détenu depuis moins de 2 ans."),
     dict(offer="extension", id_document_no="22CI445566", last_name="Diallo", first_name="Mariam", phone="0700000102",
          email="mariam.diallo@example.ci", residence="Cocody", id_document_type="driver_license", license_no="PC-778812",
          categories_held=["B"], categories_expiry={}, categories_to_add=["C", "D"], status="approved"),
@@ -70,11 +70,11 @@ ROWS = [
          status="submitted", _items=["Signalisation"]),
     dict(offer="theory_refresh", id_document_no="22CI200002", last_name="Gnahore", first_name="Serge", phone="0700000203",
          email="serge.gnahore@example.ci", residence="Yopougon", id_document_type="cni", license_no="PC-200002",
-         status="correction_requested", correction_note="Le numéro de permis renseigné ne correspond à aucun format valide.",
+         status="correction_requested", correction_note="Le numéro de permis de conduire renseigné ne correspond à aucun format valide.",
          _items=["La conduite"]),
     dict(offer="theory_refresh", id_document_no="22CI200003", last_name="Assale", first_name="Nadege", phone="0700000303",
          email="nadege.assale@example.ci", residence="Abobo", id_document_type="cni", license_no="PC-200003",
-         status="rejected", reject_reason="Permis non retrouvé dans la base : merci de vous rapprocher du secrétariat.",
+         status="rejected", reject_reason="Permis de conduire non retrouvé dans la base : merci de vous rapprocher du secrétariat.",
          _items=["Le conducteur"]),
     dict(offer="theory_refresh", id_document_no="22CI200004", last_name="Kragbe", first_name="Herve", phone="0700000403",
          email="herve.kragbe@example.ci", residence="Treichville", id_document_type="driver_license", license_no="PC-200004",
@@ -92,11 +92,11 @@ ROWS = [
          status="submitted", _items=["Recyclage pratique — Signalisation"]),
     dict(offer="practical_refresh", id_document_no="22CI300002", last_name="Soro", first_name="Aboubakar", phone="0700000204",
          email="aboubakar.soro@example.ci", residence="Yopougon", id_document_type="cni", license_no="PC-300002",
-         status="correction_requested", correction_note="Merci de joindre une photo lisible du recto et du verso de votre permis.",
+         status="correction_requested", correction_note="Merci de joindre une photo lisible du recto et du verso de votre permis de conduire.",
          _items=["Recyclage pratique — La conduite"]),
     dict(offer="practical_refresh", id_document_no="22CI300003", last_name="Dosso", first_name="Rokia", phone="0700000304",
          email="rokia.dosso@example.ci", residence="Marcory", id_document_type="cni", license_no="PC-300003",
-         status="rejected", reject_reason="Permis suspendu : recyclage pratique impossible tant que la suspension est en cours.",
+         status="rejected", reject_reason="Permis de conduire suspendu : recyclage pratique impossible tant que la suspension est en cours.",
          _items=["Recyclage pratique — Le conducteur"]),
     dict(offer="practical_refresh", id_document_no="22CI300004", last_name="Beugre", first_name="Olivier", phone="0700000404",
          email="olivier.beugre@example.ci", residence="Cocody", id_document_type="driver_license", license_no="PC-300004",

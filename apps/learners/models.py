@@ -9,7 +9,7 @@ from apps.schools.models import CATEGORIES
 STATUSES = [
     ("new", "Nouveau"), ("registered", "Inscrit"), ("in_training", "Formation en cours"),
     ("training_done", "Formation terminée"), ("exam_scheduled", "Examen programmé"),
-    ("passed", "Admis"), ("failed", "Échec"), ("licensed", "Permis obtenu"), ("dropped", "Abandonné"),
+    ("passed", "Admis"), ("failed", "Échec"), ("licensed", "Permis de conduire obtenu"), ("dropped", "Abandonné"),
 ]
 SOURCES = [("secretary", "Secrétaire"), ("online", "En ligne"), ("organization", "Organisation")]
 APPROVAL_STATUSES = [("pending", "En attente d'approbation"), ("approved", "Approuvée"), ("rejected", "Rejetée")]
@@ -63,16 +63,16 @@ class Learner(TimeStamped):
     id_document_no = EncryptedCharField("N° pièce d'identité", blank=True)
     id_document_hash = models.CharField(max_length=64, blank=True, db_index=True)
     residence = models.CharField("Lieu de résidence", max_length=255, blank=True)
-    license_no = models.CharField("N° de permis existant", max_length=60, blank=True,
-                                  help_text="Candidat déjà titulaire d'un permis (extension/recyclages) — repris automatiquement depuis son devis, cf. apps.admissions.services.backfill_learner_from_quote_data.")
+    license_no = models.CharField("N° de permis de conduire existant", max_length=60, blank=True,
+                                  help_text="Candidat déjà titulaire d'un permis de conduire (extension/recyclages) — repris automatiquement depuis son devis, cf. apps.admissions.services.backfill_learner_from_quote_data.")
     zone = models.CharField("Zone géographique déclarée", max_length=100, blank=True)
     category = models.CharField(max_length=10, choices=CATEGORIES, default="B")
     status = models.CharField(max_length=20, choices=STATUSES, default="new")
     source = models.CharField(max_length=15, choices=SOURCES, default="secretary")
     registered_at = models.DateField(default=timezone.localdate)
     license_obtained_at = models.DateField(
-        "Date d'obtention du permis", null=True, blank=True,
-        help_text="Renseignée automatiquement au passage du statut à « Permis obtenu » ; sert de point de départ aux relances de recyclage.")
+        "Date d'obtention du permis de conduire", null=True, blank=True,
+        help_text="Renseignée automatiquement au passage du statut à « Permis de conduire obtenu » ; sert de point de départ aux relances de recyclage.")
 
     # §4-5 — inscription en ligne soumise à l'approbation du secrétariat avant activation du dossier.
     # Par défaut « approved » : seule l'inscription publique (source=online) démarre « pending ».
@@ -98,9 +98,18 @@ class Learner(TimeStamped):
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
 
-    def save(self, *args, **kwargs):
+    def sync_matricule(self):
+        """Le numéro de dossier (matricule) est le numéro de pièce d'identité du candidat. Tant que celui-ci n'est pas
+        connu — ou s'il est déjà pris par un autre dossier de l'auto-école, ou trop long — on garde un numéro généré."""
+        wanted = (self.id_document_no or "").strip()
+        if wanted and wanted != self.matricule and len(wanted) <= 40 and not Learner.objects.filter(
+                school_id=self.school_id, matricule=wanted).exclude(pk=self.pk).exists():
+            self.matricule = wanted
         if not self.matricule:
             self.matricule = next_matricule(self.school_id)
+
+    def save(self, *args, **kwargs):
+        self.sync_matricule()
         if self.status == "licensed" and not self.license_obtained_at:
             self.license_obtained_at = timezone.localdate()
         if self.id_document_no:

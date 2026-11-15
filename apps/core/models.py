@@ -53,6 +53,17 @@ ALERT_EVENTS = [
     ("subscription_expiring", "Abonnement bientôt expiré"),
     ("subscription_suspended", "Abonnement suspendu"),
     ("verification", "Code de vérification"),
+    # module de caisse
+    ("payment_failed", "Paiement échoué (caissier)"),
+    ("payment_received", "Nouveau paiement reçu (responsable financier)"),
+    ("payment_reminder", "Rappel de paiement (candidat)"),
+    ("invoice_unpaid", "Facture impayée (administration)"),
+    ("expense_submitted", "Dépense soumise (responsable financier)"),
+    ("expense_validated", "Dépense validée ou rejetée (demandeur)"),
+    ("cash_gap", "Écart de caisse constaté (responsable financier)"),
+    ("cash_closed", "Clôture de caisse effectuée (direction)"),
+    ("refund_requested", "Demande de remboursement (direction)"),
+    ("momo_suspect", "Transaction Mobile Money suspecte (responsable financier)"),
 ]
 DEFAULT_ALERT_CHANNELS = {
     "registration": ["inapp"], "registration_pending": ["inapp"], "registration_approved": ["inapp", "email", "whatsapp"],
@@ -64,6 +75,9 @@ DEFAULT_ALERT_CHANNELS = {
     "installment_due_soon": ["inapp", "sms"], "installment_late": ["inapp", "sms"], "subscription_active": ["inapp"],
     "subscription_failed": ["inapp"], "subscription_expiring": ["inapp", "sms"], "subscription_suspended": ["inapp", "sms"],
     "verification": ["email", "sms"],
+    "payment_failed": ["inapp"], "payment_received": ["inapp"], "payment_reminder": ["inapp", "sms", "whatsapp"],
+    "invoice_unpaid": ["inapp"], "expense_submitted": ["inapp"], "expense_validated": ["inapp"], "cash_gap": ["inapp", "email"],
+    "cash_closed": ["inapp"], "refund_requested": ["inapp", "email"], "momo_suspect": ["inapp", "email"],
 }
 
 

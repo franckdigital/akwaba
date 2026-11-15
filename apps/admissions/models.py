@@ -115,13 +115,13 @@ class OfferTypeConfig(TimeStamped):
 
 
 class RecyclingReminderSettings(TimeStamped):
-    """Relance automatique et paramétrable depuis l'admin des titulaires d'un permis (§3.3)."""
+    """Relance automatique et paramétrable depuis l'admin des titulaires d'un permis de conduire (§3.3)."""
     school = models.OneToOneField("schools.School", on_delete=models.CASCADE, related_name="recycling_reminder_settings")
     is_active = models.BooleanField(default=False)
-    first_reminder_days = models.PositiveIntegerField("Premier rappel (jours après obtention du permis)", default=30)
+    first_reminder_days = models.PositiveIntegerField("Premier rappel (jours après obtention du permis de conduire)", default=30)
     repeat_every_days = models.PositiveIntegerField("Rappels suivants tous les (jours)", default=180)
     channels = models.JSONField(default=list, blank=True, help_text='["email", "whatsapp"]')
-    message = models.TextField(blank=True, default="Pensez à vos recyclages théorique et pratique chez Akwaba Auto-École !")
+    message = models.TextField(blank=True, default="Pensez à vos recyclages théorique et pratique chez Auto-École Akwaba Treichville !")
 
     def __str__(self):
         return f"Relance recyclage – {self.school}"
@@ -154,17 +154,20 @@ class IndividualQuote(TimeStamped):
     phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
     residence = models.CharField("Lieu de résidence", max_length=255, blank=True)
+    birth_date = models.DateField("Date de naissance", null=True, blank=True)
+    partner_school = models.BooleanField("Auto-école partenaire", default=False,
+                                         help_text="Le candidat a choisi « Auto-école partenaire » dans la liste des auto-écoles.")
 
-    # Photos du permis déjà détenu — pertinent pour les offres extension / recyclage théorique / recyclage
-    # pratique (pas pour "new_license", le candidat n'ayant alors pas encore de permis).
-    license_photo_front = models.FileField("Photo du permis (recto)", upload_to="quotes/license_photos/", null=True, blank=True)
-    license_photo_back = models.FileField("Photo du permis (verso)", upload_to="quotes/license_photos/", null=True, blank=True)
+    # Photos du permis de conduire déjà détenu — pertinent pour les offres extension / recyclage théorique / recyclage
+    # pratique (pas pour "new_license", le candidat n'ayant alors pas encore de permis de conduire).
+    license_photo_front = models.FileField("Photo du permis de conduire (recto)", upload_to="quotes/license_photos/", null=True, blank=True)
+    license_photo_back = models.FileField("Photo du permis de conduire (verso)", upload_to="quotes/license_photos/", null=True, blank=True)
 
     # §3.1 — Nouveau permis de conduire
     categories_requested = models.JSONField(default=list, blank=True)
 
-    # §3.2 — Extension (permis déjà détenu) ; §3.3 réutilise license_no/nom pour les recyclages
-    license_no = models.CharField("N° de permis existant", max_length=60, blank=True)
+    # §3.2 — Extension (permis de conduire déjà détenu) ; §3.3 réutilise license_no/nom pour les recyclages
+    license_no = models.CharField("N° de permis de conduire existant", max_length=60, blank=True)
     categories_held = models.JSONField(default=list, blank=True, help_text="Catégories déjà détenues, cochées par le candidat.")
     categories_expiry = models.JSONField(default=dict, blank=True,
                                          help_text='{"C": "2027-01-01", ...} déclaré par le candidat (catégories périodiques C/D/E).')
@@ -221,8 +224,8 @@ class IndividualQuote(TimeStamped):
 # Candidatures permis de conduire portées par une organisation (ex. opération CAFOP « un élève-maître, un
 # permis de conduire ») : un formulaire simplifié par forfait de catégories, à tarif fixe par organisation.
 PERMIT_BUNDLES = [
-    ("A", "A — Permis moto"),
-    ("B", "B — Permis véhicule léger"),
+    ("A", "A — Permis de conduire moto"),
+    ("B", "B — Permis de conduire véhicule léger"),
     ("AB", "AB — Moto + véhicule léger"),
     ("BCDE", "BCDE — Véhicule léger, marchandises, personnes, remorque"),
     ("ABCDE", "ABCDE — Toutes catégories"),

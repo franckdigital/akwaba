@@ -295,7 +295,7 @@ def run_import(fileobj, actor, school, commit):
                 problems.append("Une cohorte ne concerne que les apprenants.")
             category = (rec.get("category") or "").upper()
             if category and category not in {c for c, _ in CATEGORIES}:
-                problems.append(f"Permis invalide « {rec.get('category')} ».")
+                problems.append(f"Permis de conduire invalide « {rec.get('category')} ».")
             pwd = rec.get("password") or ""
             if pwd:
                 try:

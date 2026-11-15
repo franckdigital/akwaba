@@ -34,16 +34,16 @@ REJECT_REASONS = {
         "Le numéro de la pièce d'identité fournie n'a pas pu être vérifié : merci de nous transmettre une pièce valide.",
     ],
     "extension": [
-        "Une ou plusieurs de vos catégories actuellement détenues ne sont plus valides (permis périmé) : merci de les renouveler avant de demander l'extension.",
+        "Une ou plusieurs de vos catégories actuellement détenues ne sont plus valides (permis de conduire périmé) : merci de les renouveler avant de demander l'extension.",
         "Les informations sur vos catégories détenues ne correspondent pas à nos vérifications : merci de les confirmer.",
     ],
     "theory_refresh": [
-        "Le numéro de permis renseigné ne correspond à aucun permis valide dans notre base de vérification.",
-        "Les informations de votre permis (numéro ou photo) ne correspondent pas aux données enregistrées : merci de vérifier votre saisie.",
+        "Le numéro de permis de conduire renseigné ne correspond à aucun permis de conduire valide dans notre base de vérification.",
+        "Le(s) module(s) de recyclage théorique sélectionné(s) ne correspond(ent) pas à votre dossier : merci de vérifier votre choix.",
     ],
     "practical_refresh": [
-        "Le numéro de permis renseigné ne correspond à aucun permis valide dans notre base de vérification.",
-        "Les informations de votre permis (numéro ou photo) ne correspondent pas aux données enregistrées : merci de vérifier votre saisie.",
+        "Les informations de votre permis de conduire (numéro ou photo) ne correspondent pas aux données enregistrées : merci de vérifier votre saisie.",
+        "La formule de séances pratiques sélectionnée n'est pas compatible avec votre catégorie de permis de conduire : merci de choisir la formule correspondante.",
     ],
 }
 

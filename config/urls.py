@@ -9,6 +9,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts import views as acc
 from apps.admissions import views as admissions
+from apps.billing import cash_views as cash
 from apps.billing import views as billing
 from apps.core import views as core
 from apps.exams import views as exams
@@ -64,6 +65,18 @@ r("invoices", billing.InvoiceViewSet, basename="invoice")
 r("payments", billing.PaymentViewSet, basename="payment")
 r("installments", billing.InstallmentViewSet, basename="installment")
 r("expenses", billing.ExpenseViewSet, basename="expense")
+r("cash/accounts", cash.FinancialAccountViewSet, basename="cash-account")
+r("cash/registers", cash.CashRegisterViewSet, basename="cash-register")
+r("cash/sessions", cash.CashSessionViewSet, basename="cash-session")
+r("cash/movements", cash.CashMovementViewSet, basename="cash-movement")
+r("cash/revenue-categories", cash.RevenueCategoryViewSet, basename="revenue-category")
+r("cash/expense-categories", cash.ExpenseCategoryViewSet, basename="expense-category")
+r("cash/fee-rules", cash.FeeRuleViewSet, basename="fee-rule")
+r("cash/refunds", cash.RefundViewSet, basename="cash-refund")
+r("cash/transfers", cash.TransferViewSet, basename="cash-transfer")
+r("cash/settings", cash.FinanceSettingsViewSet, basename="finance-settings")
+r("cash/reminders", cash.ReminderLogViewSet, basename="payment-reminder")
+r("receipts", cash.ReceiptViewSet, basename="receipt")
 r("exams", exams.ExamViewSet, basename="exam")
 r("certificates", exams.CertificateViewSet, basename="certificate")
 r("audit-logs", core.AuditLogViewSet, basename="audit-log")
@@ -93,6 +106,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/auth/", include(auth_patterns)),
     path("api/public/schools/", schools.public_schools),
+    path("api/public/app-version/", core.app_version),
     path("api/public/organizations/", orgs.public_organizations),
     path("api/public/cohort-code/<str:code>/", orgs.public_cohort_code),
     path("api/public/quotes/", orgs.PublicQuoteView.as_view()),
@@ -105,6 +119,14 @@ urlpatterns = [
     path("api/public/permit-candidates/", admissions.PublicPermitCandidateView.as_view()),
     path("api/certificates/verify/<str:code>/", exams.verify_certificate),
     path("api/payments/webhook/", billing.payment_webhook),
+    path("api/payments/mobile-money/webhook/", billing.payment_webhook),
+    path("api/public/receipts/verify/<str:code>/", cash.PublicReceiptVerifyView.as_view()),
+    path("api/cash/dashboard/", cash.CashDashboardView.as_view()),
+    path("api/cash/permissions/", cash.CashPermissionView.as_view()),
+    path("api/reports/revenue/", cash.RevenueReportView.as_view()),
+    path("api/reports/expenses/", cash.ExpensesReportView.as_view()),
+    path("api/reports/cash-flow/", cash.CashFlowReportView.as_view()),
+    path("api/reports/debtors/", cash.UnpaidReportView.as_view()),
     path("api/subscriptions/me/", subs.MySubscriptionView.as_view()),
     path("api/subscriptions/cinetpay-webhook/", subs.CinetPayWebhookView.as_view()),
     path("api/reports/dashboard/", reports.DashboardView.as_view()),

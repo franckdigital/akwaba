@@ -22,7 +22,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.core import audit
 from apps.core.notify import notify
 from apps.core.permissions import (AKWABA_ADMIN, DIRECTOR, LEARNER, ORG_ADMIN, ORG_ROLES, SCHOOL_ROLES, INSTRUCTOR,
-                                   permissions_for)
+                                   permissions_for, cash_perms_for)
 from apps.core.viewsets import BaseModelSerializer, ScopedModelViewSet
 
 from apps.organizations.models import Cohort
@@ -67,7 +67,7 @@ def tokens_for(user):
 
 
 def session_payload(user):
-    return {**tokens_for(user), "user": UserSerializer(user).data, "permissions": permissions_for(user)}
+    return {**tokens_for(user), "user": UserSerializer(user).data, "permissions": permissions_for(user), "cash_permissions": cash_perms_for(user)}
 
 
 class LoginView(APIView):
@@ -134,7 +134,7 @@ class LogoutView(APIView):
 class MeView(APIView):
     def get(self, request):
         data = UserSerializer(request.user).data
-        return Response({"user": data, "permissions": permissions_for(request.user)})
+        return Response({"user": data, "permissions": permissions_for(request.user), "cash_permissions": cash_perms_for(request.user)})
 
     def patch(self, request):
         data = {k: v for k, v in request.data.items() if k in ("first_name", "last_name", "phone", "email")}
@@ -176,7 +176,7 @@ class ForgotPasswordView(APIView):
         user = User.objects.filter(email=(request.data.get("email") or "").lower(), is_active=True).first()
         if user:
             code = VerificationCode.issue(user, "reset")
-            send_mail("Réinitialisation de mot de passe Akwaba",
+            send_mail("Réinitialisation de mot de passe Auto-École Akwaba Treichville",
                       f"Votre code de réinitialisation : {code.code} (valable 30 minutes).", None, [user.email],
                       fail_silently=True)
         # réponse identique dans tous les cas (pas d'énumération de comptes)
@@ -215,10 +215,10 @@ class RequestVerificationView(APIView):
             return Response({"detail": "Canal invalide."}, status=400)
         code = VerificationCode.issue(request.user, purpose)
         if purpose == "email":
-            send_mail("Vérification de votre e-mail Akwaba", f"Code : {code.code}", None, [request.user.email],
+            send_mail("Vérification de votre e-mail Auto-École Akwaba Treichville", f"Code : {code.code}", None, [request.user.email],
                       fail_silently=True)
         else:
-            notify(request.user, "verification", "Code de vérification Akwaba", f"Code : {code.code}", channels=("sms",))
+            notify(request.user, "verification", "Code de vérification Auto-École Akwaba Treichville", f"Code : {code.code}", channels=("sms",))
         return Response({"detail": "Code envoyé."})
 
 

@@ -2,8 +2,8 @@ from django.db import models
 
 from apps.core.models import TimeStamped
 
-CATEGORIES = [("A", "Permis A"), ("B", "Permis B"), ("C", "Permis C"),
-              ("D", "Permis D"), ("E", "Permis E"), ("OTHER", "Autre")]
+CATEGORIES = [("A", "Permis de conduire A"), ("B", "Permis de conduire B"), ("C", "Permis de conduire C"),
+              ("D", "Permis de conduire D"), ("E", "Permis de conduire E"), ("OTHER", "Autre")]
 
 
 class School(TimeStamped):
@@ -128,7 +128,7 @@ class Plan(TimeStamped):
     included_beneficiaries = models.PositiveIntegerField("Places (bénéficiaires) incluses", default=0)
     extra_beneficiary_price = models.DecimalField("Prix d'une place supplémentaire", max_digits=10, decimal_places=0, default=0)
     # --- droits d'accès (particuliers / organisations)
-    category = models.CharField("Permis concerné (vide = tous)", max_length=10, blank=True)
+    category = models.CharField("Permis de conduire concerné (vide = tous)", max_length=10, blank=True)
     includes_quizzes = models.BooleanField(default=True)
     includes_exams = models.BooleanField(default=True)
     includes_courses = models.BooleanField(default=True)

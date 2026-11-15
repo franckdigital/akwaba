@@ -13,6 +13,7 @@ from rest_framework.exceptions import ValidationError
 
 from apps.core.notify import notify
 
+from . import cash_services
 from .models import Installment, Invoice, InvoiceLine, Payment
 
 
@@ -51,21 +52,25 @@ def new_receipt_number(payment):
 
 
 @transaction.atomic
-def confirm_payment(payment, payload=None):
+def confirm_payment(payment, payload=None, actor=None):
     """Point unique de confirmation : appelé par le webhook fournisseur ou l'encaissement d'un caissier."""
     payment = Payment.objects.select_for_update().get(pk=payment.pk)
     if payment.status == "confirmed":
         return payment
     invoice = Invoice.objects.select_for_update().get(pk=payment.invoice_id)
+    if payment.status in ("cancelled", "rejected", "refunded", "partially_refunded"):
+        return payment   # un paiement annulé/rejeté ne peut plus être confirmé (idempotence du webhook)
     payment.status = "confirmed"
     payment.paid_at = timezone.now()
     if payload is not None:
         payment.raw_payload = payload
+    cash_services.prepare_confirmation(payment)
     payment.save()
     payment.receipt_number = new_receipt_number(payment)
     payment.save(update_fields=["receipt_number"])
     invoice.recompute()
     reallocate(invoice)
+    cash_services.finalize_confirmation(payment, actor)
     from apps.subscriptions.services import on_invoice_paid  # abonnement acheté : activation après confirmation
     on_invoice_paid(invoice)
     learner = invoice.learner
@@ -81,10 +86,13 @@ def confirm_payment(payment, payload=None):
 
 
 def fail_payment(payment, payload=None):
-    if payment.status == "pending":
+    if payment.status in ("pending", "processing"):
         payment.status = "failed"
         payment.raw_payload = payload
         payment.save(update_fields=["status", "raw_payload", "updated_at"])
+        if payment.recorded_by:
+            notify(payment.recorded_by, "payment_failed", "Paiement échoué",
+                   f"{payment.txn_ref} : {int(payment.amount)} FCFA ({payment.get_method_display()}).")
     return payment
 
 
@@ -113,7 +121,7 @@ def finalize_payment(payment):
     """
     from apps.subscriptions import providers
     payment.refresh_from_db()
-    if payment.status != "pending" or not payment.provider_ref:
+    if payment.status not in ("pending", "processing") or not payment.provider_ref:
         return payment
     state, raw = providers.verify_payment(payment.provider_ref)
     if state == "succeeded":
@@ -204,7 +212,7 @@ def create_learner_enrollment_invoice(learner, cohort):
     if part <= 0:
         return None
     inv = Invoice.objects.create(school=learner.school, kind=Invoice.INVOICE, learner=learner, organization=cohort.organization,
-                                 contract=contract, cohort=cohort, title=f"Permis {learner.category} — {cohort.name}",
+                                 contract=contract, cohort=cohort, title=f"Permis de conduire {learner.category} — {cohort.name}",
                                  total=part, issue_date=timezone.localdate())
     InvoiceLine.objects.create(invoice=inv, description=f"{contract.training.name} — {cohort.name}", quantity=1, unit_price=part)
     return inv
@@ -270,6 +278,8 @@ def invoice_pdf(invoice):
         c.setFont("Helvetica-Bold", 12)
         c.drawString(330, y, f"Total : {int(invoice.total):,} FCFA".replace(",", " "))
         c.setFont("Helvetica", 11)
+        if invoice.discount_amount:
+            c.drawString(50, y, f"Remise accordée : {int(invoice.discount_amount):,} FCFA".replace(",", " "))
         c.drawString(330, y - 16, f"Payé : {int(invoice.paid):,} FCFA".replace(",", " "))
         c.drawString(330, y - 32, f"Reste : {int(invoice.balance):,} FCFA".replace(",", " "))
         y -= 70

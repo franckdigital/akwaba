@@ -5,7 +5,7 @@ demande — décision produit (§ mise à jour majeure) : les 4 plans par type d
 seuls plans individuels proposés à la vente.
 
 Droits inclus par type (§ mise à jour majeure) :
-- Nouveau permis / Extension (même formalités) : cours + QCM + examens, tous les modules.
+- Nouveau permis de conduire / Extension (même formalités) : cours + QCM + examens, tous les modules.
 - Recyclage théorique : cours + QCM, PAS d'examens (renforcement de capacités, pas une préparation d'examen).
 - Recyclage pratique : aucun flag plateforme — son contenu, ce sont les séances/tarifs par module du
   catalogue de recyclage (RecyclingItem via seed_recycling_sessions), pas un accès cours/QCM/examens.
@@ -27,11 +27,11 @@ from apps.schools.models import Plan, School
 # (offer, title, description, base_price, features, includes_courses, includes_quizzes, includes_exams)
 DEFAULTS = [
     ("new_license", "Nouveau permis de conduire",
-     "Vous n'avez pas encore de permis : préparez-le avec Akwaba.", 150000,
+     "Vous n'avez pas encore de permis de conduire : préparez-le avec Auto-École Akwaba Treichville.", 150000,
      ["Cours théoriques (code de la route)", "QCM d'entraînement illimités", "Séances de conduite pratique",
       "Accompagnement jusqu'à l'examen"], True, True, True),
     ("extension", "Extension de catégorie",
-     "Vous avez déjà un permis et souhaitez ajouter une catégorie.", 80000,
+     "Vous avez déjà un permis de conduire et souhaitez ajouter une catégorie.", 80000,
      ["Formation ciblée sur la nouvelle catégorie", "Cours théoriques complémentaires",
       "Séances de conduite pratique", "Accompagnement jusqu'à l'examen"], True, True, True),
     ("theory_refresh", "Recyclage théorique",

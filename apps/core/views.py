@@ -1,5 +1,6 @@
 from rest_framework import serializers
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.core.permissions import AKWABA_ADMIN
@@ -106,3 +107,17 @@ class AlertSettingViewSet(ScopedModelViewSet):
             defaults={"channels": request.data.get("channels") or [], "is_active": bool(request.data.get("is_active", True)),
                       "subject": str(request.data.get("subject") or "")[:200], "body": str(request.data.get("body") or "")[:4000]})
         return Response(self.get_serializer(obj).data)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def app_version(request):
+    """Version de l'application mobile : le téléphone la compare à la sienne pour notifier l'utilisateur d'une
+    mise à jour (facultative si < latest, obligatoire si < min). Réglée par les variables d'environnement APP_*."""
+    from django.conf import settings
+    ios = request.query_params.get("platform") == "ios"
+    return Response({
+        "latest_version": settings.APP_LATEST_VERSION, "min_version": settings.APP_MIN_VERSION,
+        "store_url": (settings.APP_STORE_URL_IOS if ios else settings.APP_STORE_URL_ANDROID) or settings.APP_STORE_URL_ANDROID,
+        "message": settings.APP_UPDATE_MESSAGE,
+    })
