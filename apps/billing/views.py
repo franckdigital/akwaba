@@ -266,10 +266,54 @@ class InvoiceViewSet(ScopedModelViewSet):
         return Response({"payment": PaymentSerializer(payment).data, "redirect_url": redirect_url, "mock": providers.is_mock()}, status=201)
 
 
+class InstallmentDetailSerializer(InstallmentSerializer):
+    """Échéance avec le contexte facture, candidat et paiements, pour la page « Échéances »."""
+    invoice_number = serializers.CharField(source="invoice.number", read_only=True)
+    invoice_title = serializers.CharField(source="invoice.title", read_only=True)
+    invoice_total = serializers.DecimalField(source="invoice.total", max_digits=14, decimal_places=0, read_only=True)
+    invoice_paid = serializers.DecimalField(source="invoice.paid", max_digits=14, decimal_places=0, read_only=True)
+    invoice_balance = serializers.DecimalField(source="invoice.balance", max_digits=14, decimal_places=0, read_only=True)
+    invoice_status = serializers.CharField(source="invoice.status", read_only=True)
+    installments_count = serializers.SerializerMethodField()
+    learner = serializers.IntegerField(source="invoice.learner_id", read_only=True)
+    learner_last_name = serializers.CharField(source="invoice.learner.last_name", read_only=True, default=None)
+    learner_first_name = serializers.CharField(source="invoice.learner.first_name", read_only=True, default=None)
+    learner_matricule = serializers.CharField(source="invoice.learner.matricule", read_only=True, default=None)
+    learner_email = serializers.CharField(source="invoice.learner.email", read_only=True, default=None)
+    learner_phone = serializers.CharField(source="invoice.learner.phone", read_only=True, default=None)
+    organization_name = serializers.CharField(source="invoice.organization.name", read_only=True, default=None)
+    payments_count = serializers.SerializerMethodField()
+    last_payment = serializers.SerializerMethodField()
+
+    class Meta(InstallmentSerializer.Meta):
+        fields = InstallmentSerializer.Meta.fields + [
+            "invoice_number", "invoice_title", "invoice_total", "invoice_paid", "invoice_balance", "invoice_status", "installments_count",
+            "learner", "learner_last_name", "learner_first_name", "learner_matricule", "learner_email", "learner_phone", "organization_name",
+            "payments_count", "last_payment"]
+
+    def _confirmed(self, i):
+        return [p for p in i.invoice.payments.all() if p.status in Payment.COUNTED]   # prefetch : pas de requête par ligne
+
+    def get_installments_count(self, i):
+        return len(i.invoice.installments.all())
+
+    def get_payments_count(self, i):
+        return len(self._confirmed(i))
+
+    def get_last_payment(self, i):
+        ps = sorted(self._confirmed(i), key=lambda p: p.paid_at or p.created_at, reverse=True)
+        p = ps[0] if ps else None
+        return {"id": p.pk, "date": p.paid_at or p.created_at, "amount": int(p.amount), "method": p.get_method_display(),
+                "reference": p.txn_ref or p.receipt_number, "receipt_number": p.receipt_number} if p else None
+
+
 class InstallmentViewSet(ScopedModelViewSet):
     resource = "installments"
-    queryset = Installment.objects.select_related("invoice", "invoice__learner")
-    serializer_class = InstallmentSerializer
+    queryset = Installment.objects.select_related("invoice", "invoice__learner", "invoice__organization").prefetch_related(
+        "invoice__payments", "invoice__installments")
+    serializer_class = InstallmentDetailSerializer
+    search_fields = ["invoice__number", "invoice__title", "invoice__learner__last_name", "invoice__learner__first_name",
+                     "invoice__learner__matricule", "invoice__learner__email", "invoice__learner__phone", "invoice__organization__name"]
     school_lookup = "invoice__school"
     org_lookup = "invoice__organization"
     learner_lookup = "invoice__learner__user"
@@ -297,6 +341,11 @@ class PaymentSerializer(BaseModelSerializer):
     learner_name = serializers.CharField(source="invoice.learner.full_name", read_only=True, default=None)
     learner_matricule = serializers.CharField(source="invoice.learner.matricule", read_only=True, default=None)
     learner_phone = serializers.CharField(source="invoice.learner.phone", read_only=True, default=None)
+    learner_first_name = serializers.CharField(source="invoice.learner.first_name", read_only=True, default=None)
+    learner_last_name = serializers.CharField(source="invoice.learner.last_name", read_only=True, default=None)
+    learner_email = serializers.CharField(source="invoice.learner.email", read_only=True, default=None)
+    organization_name = serializers.CharField(source="invoice.organization.name", read_only=True, default=None)
+    contact_phone = serializers.SerializerMethodField()
     invoice_balance = serializers.DecimalField(source="invoice.balance", max_digits=14, decimal_places=0, read_only=True)
     category_label = serializers.CharField(source="category.label", read_only=True, default=None)
     cashier_name = serializers.SerializerMethodField()
@@ -307,6 +356,10 @@ class PaymentSerializer(BaseModelSerializer):
 
     def get_has_receipt_file(self, p):
         return bool(p.receipt_file)
+
+    def get_contact_phone(self, p):
+        l = p.invoice.learner
+        return (l.phone if l and l.phone else "") or p.payer_phone
 
     def get_cashier_name(self, p):
         u = p.recorded_by
@@ -337,7 +390,8 @@ class PaymentViewSet(ScopedModelViewSet):
                     "initiate": "create"}
     filterset_fields = ["status", "method", "invoice", "school", "category", "recorded_by", "session", "is_external"]
     search_fields = ["provider_ref", "reference", "receipt_number", "txn_ref", "invoice__number", "payer_phone", "payer_name",
-                     "invoice__learner__last_name", "invoice__learner__first_name", "invoice__learner__matricule", "invoice__learner__phone"]
+                     "invoice__learner__last_name", "invoice__learner__first_name", "invoice__learner__matricule", "invoice__learner__phone",
+                     "invoice__learner__email"]
 
     def get_queryset(self):
         qs = super().get_queryset().select_related("invoice__learner", "invoice__organization", "category", "recorded_by", "account")

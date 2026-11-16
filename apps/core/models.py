@@ -64,6 +64,7 @@ ALERT_EVENTS = [
     ("cash_closed", "Clôture de caisse effectuée (direction)"),
     ("refund_requested", "Demande de remboursement (direction)"),
     ("momo_suspect", "Transaction Mobile Money suspecte (responsable financier)"),
+    ("contact_message", "Nouveau message « Nous contacter » (secrétariat)"),
 ]
 DEFAULT_ALERT_CHANNELS = {
     "registration": ["inapp"], "registration_pending": ["inapp"], "registration_approved": ["inapp", "email", "whatsapp"],
@@ -77,7 +78,7 @@ DEFAULT_ALERT_CHANNELS = {
     "verification": ["email", "sms"],
     "payment_failed": ["inapp"], "payment_received": ["inapp"], "payment_reminder": ["inapp", "sms", "whatsapp"],
     "invoice_unpaid": ["inapp"], "expense_submitted": ["inapp"], "expense_validated": ["inapp"], "cash_gap": ["inapp", "email"],
-    "cash_closed": ["inapp"], "refund_requested": ["inapp", "email"], "momo_suspect": ["inapp", "email"],
+    "cash_closed": ["inapp"], "refund_requested": ["inapp", "email"], "momo_suspect": ["inapp", "email"], "contact_message": ["inapp", "email"],
 }
 
 
@@ -114,3 +115,23 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ContactMessage(models.Model):
+    """Message envoyé depuis la page publique « Nous contacter » (site web ou application mobile)."""
+    SOURCES = [("web", "Site web"), ("mobile", "Application mobile")]
+    school = models.ForeignKey("schools.School", null=True, blank=True, on_delete=models.SET_NULL, related_name="contact_messages")
+    name = models.CharField("Nom", max_length=150)
+    email = models.EmailField("E-mail", blank=True)
+    phone = models.CharField("Téléphone", max_length=30, blank=True)
+    subject = models.CharField("Objet", max_length=200, blank=True)
+    message = models.TextField("Message")
+    source = models.CharField(max_length=10, choices=SOURCES, default="web")
+    is_handled = models.BooleanField("Traité", default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} — {self.subject or self.message[:40]}"

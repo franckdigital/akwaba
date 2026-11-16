@@ -605,3 +605,34 @@ class DiscountTests(CashBase):
         self.invoice.refresh_from_db()
         self.assertEqual(self.invoice.status, "paid")
         self.assertEqual(finance.post(url, {"amount": 1, "reason": "x"}, format="json").status_code, 400)       # déjà soldée
+
+
+class ContactFormTests(CashBase):
+    def test_public_contact_message_is_stored_and_staff_notified(self):
+        from apps.core.models import ContactMessage
+        c = APIClient()
+        r = c.post("/api/public/contact/", {"name": "Awa K", "email": "awa@x.ci", "subject": "Tarifs", "message": "Bonjour, quels sont vos tarifs du permis B ?"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        m = ContactMessage.objects.get()
+        self.assertEqual((m.name, m.source, m.is_handled, m.school_id), ("Awa K", "web", False, self.school.pk))
+        self.assertTrue(Notification.objects.filter(user=self.director, event="contact_message").exists())
+
+    def test_validation_and_honeypot(self):
+        from apps.core.models import ContactMessage
+        c = APIClient()
+        self.assertEqual(c.post("/api/public/contact/", {"name": "A", "message": "Un message assez long ici"}, format="json").status_code, 400)   # ni e-mail ni téléphone
+        self.assertEqual(c.post("/api/public/contact/", {"name": "A", "phone": "0700", "message": "court"}, format="json").status_code, 400)
+        self.assertEqual(c.post("/api/public/contact/", {"name": "Bot", "phone": "0700", "message": "Message de robot assez long", "website": "http://spam"}, format="json").status_code, 201)
+        self.assertEqual(ContactMessage.objects.count(), 0)    # robot : rien enregistré
+
+    def test_staff_list_and_mark_handled_scoped_to_school(self):
+        from apps.core.models import ContactMessage
+        m = ContactMessage.objects.create(school=self.school, name="X", phone="0700", message="Message de test assez long")
+        sec = mk_user("sec@a.ci", "secretary", self.school)
+        self.assertEqual(self.api(sec).get("/api/contact-messages/").json()["count"], 1)
+        self.assertEqual(self.api(sec).patch(f"/api/contact-messages/{m.pk}/", {"is_handled": True, "name": "Hack"}, format="json").status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual((m.is_handled, m.name), (True, "X"))   # seul « traité » est modifiable
+        stranger = mk_user("s2@b.ci", "secretary", self.other)
+        self.assertEqual(self.api(stranger).get("/api/contact-messages/").json()["count"], 0)
+        self.assertEqual(self.api(self.learner.user).get("/api/contact-messages/").status_code, 403)

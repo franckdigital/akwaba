@@ -1,12 +1,13 @@
 from rest_framework import serializers
-from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from apps.core.permissions import AKWABA_ADMIN
 from apps.core.viewsets import BaseModelSerializer, ScopedModelViewSet
 
-from .models import ALERT_EVENTS, DEFAULT_ALERT_CHANNELS, AlertSetting, AuditLog, Notification
+from .models import ALERT_EVENTS, DEFAULT_ALERT_CHANNELS, AlertSetting, AuditLog, ContactMessage, Notification
 
 
 class AuditLogSerializer(serializers.ModelSerializer):
@@ -121,3 +122,65 @@ def app_version(request):
         "store_url": (settings.APP_STORE_URL_IOS if ios else settings.APP_STORE_URL_ANDROID) or settings.APP_STORE_URL_ANDROID,
         "message": settings.APP_UPDATE_MESSAGE,
     })
+
+
+class ContactMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ContactMessage
+        fields = "__all__"
+        read_only_fields = ["school", "name", "email", "phone", "subject", "message", "source", "created_at"]
+
+
+class ContactMessageViewSet(ScopedModelViewSet):
+    """Messages reçus via « Nous contacter » : consultation et marquage « traité » par le secrétariat."""
+    resource = "contact_messages"
+    queryset = ContactMessage.objects.all()
+    serializer_class = ContactMessageSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+    filterset_fields = ["is_handled", "source"]
+    search_fields = ["name", "email", "phone", "subject", "message"]
+
+
+class PublicContactSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    subject = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    message = serializers.CharField(max_length=4000)
+    source = serializers.ChoiceField(choices=["web", "mobile"], required=False, default="web")
+    website = serializers.CharField(required=False, allow_blank=True, default="")   # piège anti-robots : doit rester vide
+
+    def validate(self, a):
+        if not a.get("email") and not a.get("phone"):
+            raise serializers.ValidationError({"email": "Indiquez un e-mail ou un numéro de téléphone pour que nous puissions vous répondre."})
+        if len(a["message"].strip()) < 10:
+            raise serializers.ValidationError({"message": "Votre message est trop court."})
+        return a
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+@throttle_classes([ScopedRateThrottle])
+def public_contact(request):
+    """Formulaire « Nous contacter » (sans compte) : enregistre le message et prévient le secrétariat."""
+    ser = PublicContactSerializer(data=request.data)
+    ser.is_valid(raise_exception=True)
+    d = ser.validated_data
+    if d["website"]:   # robot : on répond « ok » sans rien enregistrer
+        return Response({"detail": "Message envoyé."}, status=201)
+    from apps.accounts.models import User
+    from apps.core.notify import notify
+    from apps.schools.models import School
+    school = School.objects.filter(is_active=True).order_by("id").first()
+    msg = ContactMessage.objects.create(school=school, name=d["name"].strip(), email=d["email"], phone=d["phone"], subject=d["subject"].strip(),
+                                        message=d["message"].strip(), source=d["source"])
+    staff = User.objects.filter(role__in=["secretary", "director"], is_active=True)
+    if school:
+        staff = staff.filter(school=school)
+    for u in staff:
+        notify(u, "contact_message", "Nouveau message de contact", f"{msg.name} ({msg.email or msg.phone}) — {msg.subject or msg.message[:80]}")
+    return Response({"detail": "Merci ! Votre message a bien été envoyé. Nous vous répondrons très vite."}, status=201)
+
+
+public_contact.cls.throttle_scope = "auth"

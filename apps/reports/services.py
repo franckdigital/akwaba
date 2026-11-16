@@ -242,9 +242,12 @@ def _payment_rows(user, params):
     qs = scoped(Payment.objects.filter(status="confirmed").select_related("invoice__learner", "invoice__organization"), user,
                 org="invoice__organization", learner="invoice__learner__user")
     qs = _period(_school_filter(qs, user, params), "paid_at__date", params)
-    return (["Reçu", "Facture", "Client", "Mode", "Montant (FCFA)", "Date"],
-            [[p.receipt_number, p.invoice.number,
-              p.invoice.learner.full_name if p.invoice.learner else (p.invoice.organization.name if p.invoice.organization else ""),
+    def who(p):
+        l = p.invoice.learner
+        return [l.last_name, l.first_name, l.email, l.phone or p.payer_phone] if l else [
+            p.invoice.organization.name if p.invoice.organization else p.payer_name, "", "", p.payer_phone]
+    return (["Reçu", "Facture", "Nom", "Prénoms", "E-mail", "Téléphone", "Mode", "Montant (FCFA)", "Date"],
+            [[p.receipt_number, p.invoice.number, *who(p),
               p.get_method_display(), int(p.amount), p.paid_at.strftime("%d/%m/%Y %H:%M") if p.paid_at else ""] for p in qs])
 
 

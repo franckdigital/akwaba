@@ -55,7 +55,7 @@ RESOURCES = [
     # module de caisse
     "cash_registers", "cash_sessions", "cash_movements", "financial_accounts", "transfers", "refunds",
     "revenue_categories", "expense_categories", "fee_rules", "cash_permissions", "payment_reminders", "receipts",
-    "finance_settings", "cash_reports",
+    "finance_settings", "cash_reports", "contact_messages",
 ]
 CASH_RESOURCES = ["cash_registers", "cash_sessions", "cash_movements", "financial_accounts", "transfers", "refunds",
                   "revenue_categories", "expense_categories", "fee_rules", "cash_permissions", "payment_reminders", "receipts",
@@ -80,7 +80,7 @@ MATRIX = {
         # traite les devis au quotidien (individual_quotes ci-dessus en RWD) et doit pouvoir créer/modifier
         # ces deux ressources depuis l'admin, pas seulement les consulter (contrairement à offer_type_configs/
         # recycling_items, dont elle ne fait QUE consulter le paramétrage défini par la direction).
-        "message_templates": RWD, "quote_reject_reasons": RWD,
+        "message_templates": RWD, "quote_reject_reasons": RWD, "contact_messages": RWD,
     },
     ACCOUNTANT: {
         "invoices": ALL, "payments": ALL, "installments": ALL, "expenses": ALL, "reports": ALL,

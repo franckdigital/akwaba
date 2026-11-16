@@ -82,6 +82,7 @@ r("certificates", exams.CertificateViewSet, basename="certificate")
 r("audit-logs", core.AuditLogViewSet, basename="audit-log")
 r("notifications", core.NotificationViewSet, basename="notification")
 r("alert-settings", core.AlertSettingViewSet, basename="alert-setting")
+r("contact-messages", core.ContactMessageViewSet, basename="contact-message")
 
 auth_patterns = [
     path("login/", acc.LoginView.as_view()),
@@ -107,6 +108,7 @@ urlpatterns = [
     path("api/auth/", include(auth_patterns)),
     path("api/public/schools/", schools.public_schools),
     path("api/public/app-version/", core.app_version),
+    path("api/public/contact/", core.public_contact),
     path("api/public/organizations/", orgs.public_organizations),
     path("api/public/cohort-code/<str:code>/", orgs.public_cohort_code),
     path("api/public/quotes/", orgs.PublicQuoteView.as_view()),
