@@ -274,6 +274,8 @@ class RegisterSerializer(serializers.Serializer):
     # §A/§B — code d'adhésion cohorte (collectivité) : rattache directement organisation + cohorte, et prime sur
     # le champ `organization` explicite (qui doit alors lui être cohérent).
     join_code = serializers.CharField(required=False, allow_blank=True, default="")
+    # Connexion vocale définie dès l'inscription (facultatif) : PIN vocal de 4 à 6 chiffres, lié au téléphone.
+    voice_pin = serializers.CharField(required=False, allow_blank=True, default="")
 
     def validate_email(self, v):
         if User.objects.filter(email=v.lower()).exists():
@@ -348,10 +350,21 @@ class RegisterView(APIView):
             if quote.status not in ("quoted", "approved", "accepted"):
                 return Response({"quote": "Ce devis n'est pas encore disponible : attendez qu'il vous soit envoyé "
                                            "par l'auto-école avant de créer votre compte."}, status=400)
+        voice_pin = (d.get("voice_pin") or "").strip()
+        if voice_pin:
+            if len(acc_services.normalize_phone(d["phone"])) < 10:
+                return Response({"phone": "Un numéro de téléphone à 10 chiffres est requis pour la connexion vocale."}, status=400)
+            voice_pin = acc_services.validate_voice_pin(voice_pin, d["phone"])
+            if acc_services.users_by_phone(d["phone"], voice_only=True):
+                return Response({"phone": "Ce numéro est déjà utilisé par un autre compte vocal : utilisez un numéro qui vous est propre."}, status=400)
         check_limit(school, "learners")
         training = Training.objects.filter(pk=d.get("training"), school=school).first() if d.get("training") else None
         user = User.objects.create_user(d["email"], d["password"], first_name=d["first_name"], last_name=d["last_name"],
                                         phone=d["phone"], role=LEARNER, school=school, organization=organization)
+        if voice_pin:
+            user.voice_pin_hash = make_password(voice_pin)
+            user.voice_enabled = True
+            user.save(update_fields=["voice_pin_hash", "voice_enabled"])
         learner = Learner.objects.create(user=user, school=school, organization=organization,
                                          first_name=d["first_name"], last_name=d["last_name"],
                                          email=d["email"], phone=d["phone"], category=d["category"], training=training,

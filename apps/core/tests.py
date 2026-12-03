@@ -1117,6 +1117,27 @@ class VoiceLoginTests(Base):
         self.as_user(self.lu).post("/api/auth/voice/disable/")
         self.assertEqual(anon.post("/api/auth/voice-login/", {"phone": "0707070707", "pin": "4827"}, format="json").status_code, 401)
 
+    def test_voice_pin_defined_at_registration(self):
+        anon = APIClient()
+        base = {"school": self.school.id, "first_name": "Awa", "last_name": "K", "password": "Sup3rSecret!x", "zone": ""}
+        # PIN trop simple, ou sans téléphone : refusé, aucun compte créé
+        self.assertEqual(anon.post("/api/auth/register/", {**base, "email": "v1@ex.ci", "phone": "0505050505", "voice_pin": "1234"}, format="json").status_code, 400)
+        self.assertEqual(anon.post("/api/auth/register/", {**base, "email": "v1@ex.ci", "voice_pin": "4827"}, format="json").status_code, 400)
+        self.assertFalse(User.objects.filter(email="v1@ex.ci").exists())
+        r = anon.post("/api/auth/register/", {**base, "email": "v1@ex.ci", "phone": "0505050505", "voice_pin": "4827"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        u = User.objects.get(email="v1@ex.ci")
+        self.assertTrue(u.voice_enabled)
+        self.assertNotIn("4827", u.voice_pin_hash)
+        self.assertEqual(anon.post("/api/auth/voice-login/", {"phone": "05 05 05 05 05", "pin": "4827"}, format="json").status_code, 200)
+        # sans PIN : inscription classique, connexion vocale non activée
+        r = anon.post("/api/auth/register/", {**base, "email": "v2@ex.ci", "phone": "0101010102"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertFalse(User.objects.get(email="v2@ex.ci").voice_enabled)
+        # numéro déjà pris par un compte vocal
+        r = anon.post("/api/auth/register/", {**base, "email": "v3@ex.ci", "phone": "0505050505", "voice_pin": "5938"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
     def test_phone_number_cannot_be_shared_between_voice_accounts(self):
         self._enable()
         other = make_user("o@a.ci", "learner", self.school, phone="0707070707")
