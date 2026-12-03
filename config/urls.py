@@ -58,6 +58,7 @@ r("recycling-reminder-settings", admissions.RecyclingReminderSettingsViewSet, ba
 r("message-templates", admissions.MessageTemplateViewSet, basename="message-template")
 r("quote-reject-reasons", admissions.QuoteRejectReasonViewSet, basename="quote-reject-reason")
 r("permit-candidates", admissions.PermitCandidateViewSet, basename="permit-candidate")
+r("permit-bundles", admissions.PermitBundleViewSet, basename="permit-bundle")
 r("subscription-orders", subs.OrderViewSet, basename="subscription-order")
 r("learner-subscriptions", subs.LearnerSubscriptionViewSet, basename="learner-subscription")
 r("organization-subscriptions", subs.OrganizationSubscriptionViewSet, basename="organization-subscription")
@@ -119,6 +120,7 @@ urlpatterns = [
     path("api/my-quotes/<int:pk>/resubmit/", admissions.MyQuoteResubmitView.as_view()),
     path("api/public/fiche-engagement/", admissions.public_engagement_sheet),
     path("api/public/permit-candidates/", admissions.PublicPermitCandidateView.as_view()),
+    path("api/public/permit-bundles/", admissions.public_permit_bundles),
     path("api/certificates/verify/<str:code>/", exams.verify_certificate),
     path("api/payments/webhook/", billing.payment_webhook),
     path("api/payments/mobile-money/webhook/", billing.payment_webhook),

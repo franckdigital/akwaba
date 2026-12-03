@@ -230,7 +230,65 @@ PERMIT_BUNDLES = [
     ("BCDE", "BCDE — Véhicule léger, marchandises, personnes, remorque"),
     ("ABCDE", "ABCDE — Toutes catégories"),
 ]
-PERMIT_BUNDLE_PRICES = {"A": 70000, "B": 70000, "AB": 75000, "BCDE": 80000, "ABCDE": 80000}
+# Valeurs initiales uniquement (création des forfaits d'une auto-école) : les tarifs en vigueur sont ceux de
+# PermitBundle, modifiables depuis l'admin.
+PERMIT_BUNDLE_DEFAULTS = [
+    # (code, description, tarif, ordre)
+    ("A", "Permis de conduire moto", 70000, 1),
+    ("B", "Véhicule léger", 70000, 2),
+    ("AB", "Moto + véhicule léger", 75000, 3),
+    ("BCDE", "Léger, marchandises, personnes, remorque", 80000, 4),
+    ("ABCDE", "Toutes catégories", 80000, 5),
+]
+
+
+class PermitBundle(TimeStamped):
+    """Tarif d'un forfait de catégories pour les candidatures groupées (CAFOP…), géré depuis l'admin.
+
+    Sans organisation : tarif par défaut de l'auto-école, proposé à toutes ses organisations partenaires.
+    Avec organisation : tarif propre à cette organisation, prioritaire sur le tarif par défaut du même forfait
+    (désactivé, il retire ce forfait pour cette organisation seulement)."""
+    school = models.ForeignKey("schools.School", on_delete=models.CASCADE, related_name="permit_bundles")
+    organization = models.ForeignKey("organizations.Organization", null=True, blank=True, on_delete=models.CASCADE,
+                                     related_name="permit_bundles",
+                                     help_text="Vide = tarif par défaut pour toutes les organisations.")
+    code = models.CharField("Forfait", max_length=10, choices=PERMIT_BUNDLES)
+    description = models.CharField(max_length=255, blank=True)
+    price = models.DecimalField("Tarif (FCFA)", max_digits=12, decimal_places=0, default=0)
+    extra_fees_note = models.CharField(
+        "Frais non compris", max_length=255, blank=True,
+        default="Les frais d'édition du permis de conduire (12 500 FCFA) ne sont pas compris dans le tarif.")
+    sort_order = models.PositiveIntegerField("Ordre d'affichage", default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "code"]
+        # Unicité (auto-école, organisation, forfait) contrôlée dans PermitBundleSerializer.validate : MySQL ne gère
+        # pas les contraintes conditionnelles et une contrainte simple laisserait passer les doublons à organisation NULL.
+
+    def __str__(self):
+        return f"{self.code} — {self.organization or 'par défaut'} — {self.price}"
+
+    @classmethod
+    def ensure_defaults(cls, school_id):
+        """Crée les 5 forfaits par défaut d'une auto-école qui n'a encore aucun tarif par défaut (nouvelle auto-école).
+        Pour retirer un forfait, le désactiver plutôt que le supprimer : si tous les forfaits par défaut sont
+        supprimés, ils sont recréés au prochain affichage."""
+        if school_id and not cls.objects.filter(school_id=school_id, organization__isnull=True).exists():
+            cls.objects.bulk_create([cls(school_id=school_id, code=c, description=d, price=p, sort_order=o)
+                                     for c, d, p, o in PERMIT_BUNDLE_DEFAULTS])
+
+    @classmethod
+    def effective_for(cls, organization):
+        """Forfaits proposés à une organisation : tarif propre à l'organisation sinon tarif par défaut, actifs seulement."""
+        cls.ensure_defaults(organization.school_id)
+        rows = cls.objects.filter(school_id=organization.school_id).filter(
+            models.Q(organization__isnull=True) | models.Q(organization=organization))
+        by_code = {}
+        for b in rows:
+            if b.code not in by_code or b.organization_id:
+                by_code[b.code] = b
+        return sorted((b for b in by_code.values() if b.is_active), key=lambda b: (b.sort_order, b.code))
 
 
 class PermitCandidate(TimeStamped):
@@ -256,8 +314,10 @@ class PermitCandidate(TimeStamped):
         return f"{self.last_name} {self.first_name} — {self.category_bundle}"
 
     def save(self, *args, **kwargs):
-        if not self.price:
-            self.price = PERMIT_BUNDLE_PRICES.get(self.category_bundle, 0)
+        # Tarif figé à la création (une hausse ultérieure du catalogue ne modifie pas les dossiers déjà déposés).
+        if not self.price and self.organization_id:
+            bundle = next((b for b in PermitBundle.effective_for(self.organization) if b.code == self.category_bundle), None)
+            self.price = bundle.price if bundle else 0
         super().save(*args, **kwargs)
 
 

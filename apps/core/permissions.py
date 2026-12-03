@@ -51,7 +51,7 @@ RESOURCES = [
     "installments", "expenses", "exams", "certificates", "reports", "plans", "subscriptions",
     "audit", "notifications", "imports", "quotes", "subscription_orders", "member_subscriptions",
     "individual_quotes", "recycling_items", "recycling_reminder_settings", "alert_settings", "virtual_classes",
-    "permit_candidates", "offer_type_configs", "message_templates", "quote_reject_reasons",
+    "permit_candidates", "permit_bundles", "offer_type_configs", "message_templates", "quote_reject_reasons",
     # module de caisse
     "cash_registers", "cash_sessions", "cash_movements", "financial_accounts", "transfers", "refunds",
     "revenue_categories", "expense_categories", "fee_rules", "cash_permissions", "payment_reminders", "receipts",
@@ -75,7 +75,7 @@ MATRIX = {
         "attempts": RO, "evaluations": RO, "schools": RO, "reports": RO, "users": RO, "notifications": RO,
         "plans": RO, "subscription_orders": {"view", "create"}, "member_subscriptions": RO,
         "individual_quotes": RWD | {"validate", "print"}, "recycling_items": RO, "offer_type_configs": RO,
-        "recycling_reminder_settings": RO, "virtual_classes": RWD, "permit_candidates": RWD,
+        "recycling_reminder_settings": RO, "virtual_classes": RWD, "permit_candidates": RWD, "permit_bundles": RO,
         # §produit — messages candidat (e-mail/WhatsApp) et motifs de refus liés aux devis : la secrétaire
         # traite les devis au quotidien (individual_quotes ci-dessus en RWD) et doit pouvoir créer/modifier
         # ces deux ressources depuis l'admin, pas seulement les consulter (contrairement à offer_type_configs/

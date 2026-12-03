@@ -15,8 +15,8 @@ from apps.core.viewsets import BaseModelSerializer, ScopedModelViewSet, make_ser
 from apps.subscriptions.services import learner_subscribed_to_offer
 
 from . import services
-from .models import (AVAILABLE_VARIABLES, PERMIT_BUNDLE_PRICES, STATUS, IndividualQuote, MessageTemplate,
-                     OfferTypeConfig, PermitCandidate, QuoteRejectReason, RecyclingItem, RecyclingReminderSettings)
+from .models import (AVAILABLE_VARIABLES, STATUS, IndividualQuote, MessageTemplate, OfferTypeConfig, PermitBundle,
+                     PermitCandidate, QuoteRejectReason, RecyclingItem, RecyclingReminderSettings)
 
 RecyclingItemSerializer = make_serializer(
     RecyclingItem, extra_fields={"duration_minutes": serializers.IntegerField(read_only=True)})
@@ -534,11 +534,77 @@ class PermitCandidateViewSet(ScopedModelViewSet):
         return self._send_file(request, self.get_object(), "birth_certificate_file", "naissance", "download_permit_birth")
 
 
+class PermitBundleSerializer(BaseModelSerializer):
+    code_label = serializers.CharField(source="get_code_display", read_only=True)
+    organization_name = serializers.CharField(source="organization.name", read_only=True, default="")
+
+    class Meta:
+        model = PermitBundle
+        fields = "__all__"
+
+    def validate(self, attrs):
+        org = attrs.get("organization", getattr(self.instance, "organization", None))
+        school = attrs.get("school") or getattr(self.instance, "school", None)
+        request = self.context.get("request")
+        if school is None and request is not None:
+            school = request.user.school
+        if org and school and org.school_id != school.id:
+            raise ValidationError({"organization": "Cette organisation n'appartient pas à cette auto-école."})
+        code = attrs.get("code", getattr(self.instance, "code", None))
+        if school and code:
+            dup = PermitBundle.objects.filter(school=school, organization=org, code=code)
+            if self.instance:
+                dup = dup.exclude(pk=self.instance.pk)
+            if dup.exists():
+                raise ValidationError({"code": "Ce forfait existe déjà " + (f"pour {org.name}." if org else "(tarif par défaut).")})
+        return attrs
+
+
+class PermitBundleViewSet(ScopedModelViewSet):
+    """Catalogue des forfaits (et tarifs) des candidatures groupées, géré par la direction depuis l'admin."""
+    resource = "permit_bundles"
+    queryset = PermitBundle.objects.select_related("organization")
+    serializer_class = PermitBundleSerializer
+    filterset_fields = ["organization", "code", "is_active"]
+    search_fields = ["code", "description", "organization__name"]
+
+    def list(self, request, *args, **kwargs):
+        # Première ouverture de l'écran admin : on crée les 5 forfaits par défaut de l'auto-école s'il n'y en a aucun.
+        PermitBundle.ensure_defaults(getattr(request.user, "school_id", None))
+        return super().list(request, *args, **kwargs)
+
+
+def _permit_bundle_payload(b):
+    return {"code": b.code, "label": b.get_code_display(), "description": b.description, "price": b.price,
+            "extra_fees_note": b.extra_fees_note}
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_permit_bundles(request):
+    """Forfaits et tarifs proposés aux candidats d'une organisation (formulaire web et mobile, sans compte)."""
+    from apps.organizations.models import Organization
+    org = Organization.objects.filter(pk=request.query_params.get("organization") or 0, is_active=True).first()
+    if not org:
+        return Response({"detail": "Organisation introuvable."}, status=404)
+    return Response([_permit_bundle_payload(b) for b in PermitBundle.effective_for(org)])
+
+
 class PublicPermitCandidateSerializer(serializers.ModelSerializer):
     class Meta:
         model = PermitCandidate
         fields = ["organization", "last_name", "first_name", "center", "contact", "category_bundle",
                  "id_document_file", "id_document_back_file", "birth_certificate_file"]
+
+    def validate(self, attrs):
+        org = attrs["organization"]
+        if not org.is_active:
+            raise ValidationError({"organization": "Cette organisation n'accepte pas de candidatures."})
+        bundle = next((b for b in PermitBundle.effective_for(org) if b.code == attrs["category_bundle"]), None)
+        if not bundle:
+            raise ValidationError({"category_bundle": "Ce forfait n'est pas proposé pour cette organisation."})
+        attrs["price"] = bundle.price
+        return attrs
 
 
 class PublicPermitCandidateView(APIView):
@@ -552,7 +618,7 @@ class PublicPermitCandidateView(APIView):
         ser = PublicPermitCandidateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         org = ser.validated_data["organization"]
-        candidate = ser.save(school=org.school, price=PERMIT_BUNDLE_PRICES.get(ser.validated_data["category_bundle"], 0))
+        candidate = ser.save(school=org.school)  # price résolu dans validate() depuis le catalogue PermitBundle
         from apps.accounts.models import User
         recipients = User.objects.filter(role__in=["secretary", "director"], is_active=True, school_id=org.school_id)
         for u in recipients:
