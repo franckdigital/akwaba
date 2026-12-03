@@ -50,6 +50,18 @@ def recycling_items_for(plan, recycling_item_ids):
     return items
 
 
+def current_learner_coverage(learner):
+    """Abonnement qui couvre aujourd'hui l'apprenant — le sien, sinon celui de l'organisation sur sa cohorte — ou None.
+    Règle « un seul abonnement actif à la fois » : tant qu'il existe, aucune autre souscription n'est possible."""
+    t = today()
+    current = LearnerSubscription.objects.filter(learner=learner, status="active", start_date__lte=t,
+                                                 end_date__gte=t).select_related("plan").order_by("-end_date").first()
+    if current is None and learner.cohort_id:
+        current = OrganizationSubscription.objects.filter(cohorts=learner.cohort_id, status="active", start_date__lte=t,
+                                                          end_date__gte=t).select_related("plan").order_by("-end_date").first()
+    return current
+
+
 def quote_for_plan(learner, plan):
     """Devis validé qu'un abonnement à ce plan vient régler — uniquement nouveau permis / extension, dont le prix
     dépend des catégories (grille par catégorie) ou d'une négociation, et pas du tarif unique du plan. None sinon :
@@ -278,13 +290,7 @@ def build_order(user, plan, data):
     # cours (qu'il vienne d'un achat individuel ou d'une cohorte d'organisation) avant d'en souscrire
     # un autre, quel que soit le plan visé.
     if learner is not None:
-        t = today()
-        current = LearnerSubscription.objects.filter(learner=learner, status="active", start_date__lte=t, end_date__gte=t).order_by("-end_date").first()
-        if current is None and learner.cohort_id:
-            org_sub = OrganizationSubscription.objects.filter(cohorts=learner.cohort_id, status="active",
-                                                               start_date__lte=t, end_date__gte=t).order_by("-end_date").first()
-            if org_sub is not None:
-                current = org_sub
+        current = current_learner_coverage(learner)
         if current is not None:
             raise ValidationError({"plan": f"Vous avez déjà un abonnement en cours jusqu'au {current.end_date:%d/%m/%Y}. "
                                            "Patientez jusqu'à son expiration pour souscrire un autre abonnement."})
@@ -494,12 +500,8 @@ def activate(order):
         who = None
     order.status, order.paid_at, order.result_id = "paid", timezone.now(), sub.pk
     order.save(update_fields=["status", "paid_at", "result_id", "updated_at"])
-    if order.individual_quote_id and order.amount > 0:
-        # Paiement en ligne reporté sur le devis, pour que le secrétariat voie le même « payé / reste » que l'apprenant.
-        from apps.admissions.models import IndividualQuote
-        q = IndividualQuote.objects.select_for_update().get(pk=order.individual_quote_id)
-        q.paid_amount = min(q.price, q.paid_amount + order.amount)
-        q.save(update_fields=["paid_amount", "updated_at"])
+    if order.audience == "individual" and order.learner_id and plan.linked_offer:
+        accept_quote_for_order(order)
     msg = f"Votre abonnement « {plan.name} » est actif jusqu'au {end:%d/%m/%Y}."
     for u in {x for x in (order.created_by, who) if x}:
         notify(u, "subscription_active", "Abonnement activé", msg, channels=("inapp", "email"))
@@ -551,6 +553,30 @@ def set_cohorts(sub, cohort_ids):
 
 
 # --------------------------------------------------------------------------- vue « mon abonnement »
+def accept_quote_for_order(order):
+    """À l'activation d'un abonnement lié à une offre : la demande validée correspondante passe à « Acceptée »
+    (elle n'est plus « en cours », ce qui débloque une nouvelle demande de devis) et, pour un devis réglé en ligne,
+    le paiement y est reporté pour que le secrétariat voie le même « payé / reste » que l'apprenant."""
+    from apps.admissions.models import IndividualQuote
+    qs = IndividualQuote.objects.select_for_update()
+    if order.individual_quote_id:
+        q = qs.filter(pk=order.individual_quote_id).first()
+    else:
+        q = qs.filter(learner_id=order.learner_id, offer=order.plan.linked_offer,
+                      status__in=("approved", "quoted")).order_by("-created_at").first()
+    if q is None:
+        return
+    fields = []
+    if order.individual_quote_id and order.amount > 0:
+        q.paid_amount = min(q.price, q.paid_amount + order.amount)
+        fields.append("paid_amount")
+    if q.status in ("approved", "quoted"):
+        q.status = "accepted"
+        fields.append("status")
+    if fields:
+        q.save(update_fields=fields + ["updated_at"])
+
+
 def serialize_sub(sub):
     base = {"id": sub.id, "plan": sub.plan_id, "plan_name": sub.plan.name, "start_date": sub.start_date, "end_date": sub.end_date,
             "status": sub.status, "is_current": sub.is_current, "days_left": sub.days_left, "amount_paid": sub.amount_paid}

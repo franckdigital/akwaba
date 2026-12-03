@@ -363,6 +363,14 @@ class MySubscriptionView(APIView):
         latest = max((x.end_date for x in active), default=None)
         plan_rows = PlanSerializer(plans.order_by("sort_order", "price"), many=True).data
         me = Learner.objects.filter(user=u).first() if audience == "individual" else None
+        if me is not None:
+            # Abonnement qui empêche toute nouvelle souscription (le sien ou celui de son organisation) : le web et le
+            # mobile désactivent l'achat et affichent la date à partir de laquelle il redevient possible.
+            cov = services.current_learner_coverage(me)
+            data["blocking"] = None if cov is None else {
+                "plan_name": cov.plan.name, "end_date": cov.end_date,
+                "source": "organization" if isinstance(cov, OrganizationSubscription) else "individual",
+                "organization_name": cov.organization.name if isinstance(cov, OrganizationSubscription) else None}
         for row, plan in zip(plan_rows, plans.order_by("sort_order", "price")):
             st, en = services.next_period(plan, latest)
             row["starts_on"], row["ends_on"] = st, en

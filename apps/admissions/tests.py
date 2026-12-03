@@ -76,6 +76,42 @@ class OfferCategoryPriceTests(Base):
         self.assertEqual(int(q.paid_amount), 140000)
         self.assertEqual(int(Invoice.objects.get(learner=self.learner).total), 100000)
 
+    def test_paid_subscription_accepts_quote_and_unblocks_new_request(self):
+        plan = Plan.objects.create(audience="individual", school=self.school, name="Nouveau permis", price=15000,
+                                   billing_cycle="yearly", linked_offer="new_license")
+        q = self._quote(base_price=150000, id_document_no="CI555")
+        lc = self.as_user(self.lu)
+        # demande « Recevable » = en cours : une nouvelle demande avec la même pièce est refusée
+        r = lc.post("/api/my-quotes/", {"offer": "theory_refresh", "id_document_no": "CI555", "license_no": "P1"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        lc, order = self._subscribe(plan)
+        lc.post(f"/api/subscription-orders/{order['id']}/mock-confirm/", {"success": True}, format="json")
+        q.refresh_from_db()
+        self.assertEqual(q.status, "accepted")
+        r = lc.post("/api/my-quotes/", {"offer": "theory_refresh", "id_document_no": "CI555", "license_no": "P1"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        # abonnement en cours : exposé pour que le web/mobile désactivent l'achat
+        me = lc.get("/api/subscriptions/me/").json()
+        self.assertEqual(me["blocking"]["source"], "individual")
+        self.assertEqual(me["blocking"]["plan_name"], "Nouveau permis")
+
+    def test_org_cohort_subscription_reported_as_blocking(self):
+        from datetime import timedelta
+        from apps.organizations.models import Cohort
+        from apps.subscriptions.models import OrganizationSubscription
+        from django.utils import timezone
+        org = Organization.objects.create(school=self.school, name="CAFOP")
+        cohort = Cohort.objects.create(school=self.school, organization=org, training=self.training, name="C1")
+        self.learner.cohort = cohort
+        self.learner.save()
+        oplan = Plan.objects.create(audience="organization", name="Équipe", price=1, billing_cycle="yearly")
+        t = timezone.localdate()
+        sub = OrganizationSubscription.objects.create(school=self.school, organization=org, plan=oplan, start_date=t,
+                                                      end_date=t + timedelta(days=30), status="active")
+        sub.cohorts.set([cohort])
+        me = self.as_user(self.lu).get("/api/subscriptions/me/").json()
+        self.assertEqual((me["blocking"]["source"], me["blocking"]["organization_name"]), ("organization", "CAFOP"))
+
     def test_quote_without_price_falls_back_to_plan_price(self):
         plan = Plan.objects.create(audience="individual", school=self.school, name="Nouveau permis", price=15000,
                                    billing_cycle="yearly", linked_offer="new_license")
