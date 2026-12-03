@@ -15,8 +15,9 @@ from apps.core.viewsets import BaseModelSerializer, ScopedModelViewSet, make_ser
 from apps.subscriptions.services import learner_subscribed_to_offer
 
 from . import services
-from .models import (AVAILABLE_VARIABLES, STATUS, IndividualQuote, MessageTemplate, OfferTypeConfig, PermitBundle,
-                     PermitCandidate, QuoteRejectReason, RecyclingItem, RecyclingReminderSettings)
+from .models import (AVAILABLE_VARIABLES, STATUS, IndividualQuote, MessageTemplate, OfferCategoryPrice, OfferTypeConfig,
+                     PermitBundle, PermitCandidate, QuoteRejectReason, RecyclingItem, RecyclingReminderSettings,
+                     LICENSE_LETTERS, normalize_categories)
 
 RecyclingItemSerializer = make_serializer(
     RecyclingItem, extra_fields={"duration_minutes": serializers.IntegerField(read_only=True)})
@@ -377,8 +378,7 @@ class MyQuotesView(APIView):
         recycling_ids = request.data.get("recycling_items") or []
         if recycling_ids:
             quote.recycling_items.set(RecyclingItem.objects.filter(pk__in=recycling_ids, school=quote.school))
-            quote.base_price = services.compute_recycling_price(quote.recycling_items.all())
-            quote.save(update_fields=["base_price"])
+        services.refresh_base_price(quote)   # modules de recyclage ou grille par catégorie
         services.backfill_learner_from_quote_data(learner, request.data)
         cfg = OfferTypeConfig.objects.filter(is_active=True, school_id=quote.school_id, offer=quote.offer).first()
         return Response(_my_quote_row(quote, cfg, learner, request), status=201)
@@ -442,8 +442,7 @@ class PublicIndividualQuoteView(APIView):
         recycling_ids = request.data.get("recycling_items") or []
         if recycling_ids:
             quote.recycling_items.set(RecyclingItem.objects.filter(pk__in=recycling_ids, school=quote.school))
-            quote.base_price = services.compute_recycling_price(quote.recycling_items.all())
-            quote.save(update_fields=["base_price"])
+        services.refresh_base_price(quote)   # modules de recyclage ou grille par catégorie
         from apps.accounts.models import User
         recipients = User.objects.filter(role__in=["secretary", "director"], is_active=True)
         if quote.school_id:
@@ -532,6 +531,59 @@ class PermitCandidateViewSet(ScopedModelViewSet):
     def birth_certificate(self, request, pk=None):
         """Extrait de naissance, téléchargement authentifié et tracé."""
         return self._send_file(request, self.get_object(), "birth_certificate_file", "naissance", "download_permit_birth")
+
+
+class OfferCategoryPriceSerializer(BaseModelSerializer):
+    offer_label = serializers.CharField(source="get_offer_display", read_only=True)
+
+    class Meta:
+        model = OfferCategoryPrice
+        fields = "__all__"
+        validators = []   # unicité contrôlée ci-dessous, après normalisation de « categories » (BA -> AB)
+
+    def validate_categories(self, value):
+        raw = [c for c in (value or "").upper() if c not in " ,+-/"]
+        if not raw or any(c not in LICENSE_LETTERS for c in raw):
+            raise ValidationError("Lettres A, B, C, D ou E uniquement (ex. B, AB, BCDE).")
+        return normalize_categories(raw)
+
+    def validate(self, attrs):
+        school = attrs.get("school") or getattr(self.instance, "school", None)
+        request = self.context.get("request")
+        if school is None and request is not None:
+            school = request.user.school
+        offer = attrs.get("offer", getattr(self.instance, "offer", None))
+        cats = attrs.get("categories", getattr(self.instance, "categories", None))
+        dup = OfferCategoryPrice.objects.filter(school=school, offer=offer, categories=cats)
+        if self.instance:
+            dup = dup.exclude(pk=self.instance.pk)
+        if school and dup.exists():
+            raise ValidationError({"categories": f"Un tarif existe déjà pour {cats} sur ce type de demande."})
+        return attrs
+
+
+class OfferCategoryPriceViewSet(ScopedModelViewSet):
+    """Grille tarifaire des particuliers (nouveau permis / extension) par catégorie ou combinaison, gérée par la direction."""
+    resource = "offer_category_prices"
+    queryset = OfferCategoryPrice.objects.all()
+    serializer_class = OfferCategoryPriceSerializer
+    filterset_fields = ["offer", "is_active"]
+    search_fields = ["categories", "description"]
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_quote_estimate(request):
+    """Tarif catalogue affiché au candidat pendant qu'il remplit sa demande (web et mobile).
+    GET ?school=<id>&offer=new_license|extension&categories=A,B -> {"price": 150000 | null, "lines": [...]}.
+    price null = pas de tarif pour cette sélection : la demande reste « sur devis »."""
+    cats = [c for c in (request.query_params.get("categories") or "").replace(",", "")]
+    try:
+        school_id = int(request.query_params.get("school") or 0)
+    except ValueError:
+        school_id = 0
+    price, lines = services.category_price(school_id, request.query_params.get("offer"), cats)
+    return Response({"price": price, "lines": lines})
 
 
 class PermitBundleSerializer(BaseModelSerializer):

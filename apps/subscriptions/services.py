@@ -50,6 +50,18 @@ def recycling_items_for(plan, recycling_item_ids):
     return items
 
 
+def quote_for_plan(learner, plan):
+    """Devis validé qu'un abonnement à ce plan vient régler — uniquement nouveau permis / extension, dont le prix
+    dépend des catégories (grille par catégorie) ou d'une négociation, et pas du tarif unique du plan. None sinon :
+    le prix du plan s'applique (recyclages compris, qui ont leur propre achat à la carte)."""
+    from apps.admissions.models import PRICED_BY_CATEGORY_OFFERS, IndividualQuote
+    if learner is None or plan.audience != "individual" or plan.linked_offer not in PRICED_BY_CATEGORY_OFFERS:
+        return None
+    quote = IndividualQuote.objects.filter(learner=learner, offer=plan.linked_offer,
+                                           status__in=("approved", "quoted", "accepted")).order_by("-created_at").first()
+    return quote if quote is not None and quote.price > 0 else None
+
+
 def price_for(plan, extra_seats=0, recycling_item_ids=None):
     """Prix d'une commande : prix du plan + places supplémentaires (organisations uniquement) — ou, pour un achat
     à la carte sur un plan de recyclage, somme des éléments choisis du catalogue RecyclingItem."""
@@ -313,8 +325,12 @@ def build_order(user, plan, data):
     # Achat à la carte (recyclage uniquement) : modules/séances choisis plutôt que le pack complet au prix plat.
     recycling_item_ids = [int(i) for i in as_list(data, "recycling_items")]
     recycling_items = recycling_items_for(plan, recycling_item_ids)
+    # Nouveau permis / extension : on paie le devis (tarif par catégorie ou négocié), déduction faite de ce qui a
+    # déjà été réglé au secrétariat — pas le tarif unique du plan.
+    quote = quote_for_plan(learner, plan)
+    amount = quote.balance if quote is not None else price_for(plan, extra, recycling_item_ids)
     return dict(school=school, learner=learner, organization=org, cohort_ids=cohort_ids, extra_seats=extra, seats=seats,
-                amount=price_for(plan, extra, recycling_item_ids), currency=plan.currency, recycling_items=recycling_items)
+                amount=amount, currency=plan.currency, recycling_items=recycling_items, individual_quote=quote)
 
 
 @transaction.atomic
@@ -332,6 +348,11 @@ def create_order(user, plan, data):
         if recycling_items:        # achat à la carte : une ligne par élément choisi, plutôt qu'une ligne unique pour le pack
             for item in recycling_items:
                 InvoiceLine.objects.create(invoice=invoice, description=item.label, quantity=1, unit_price=item.price)
+        elif order.individual_quote_id:
+            q = order.individual_quote
+            cats = ", ".join(q.categories_requested if q.offer == "new_license" else q.categories_to_add) or "—"
+            InvoiceLine.objects.create(invoice=invoice, quantity=1, unit_price=order.amount,
+                                       description=f"{plan.name} — catégorie(s) {cats} (devis n° {q.pk})")
         else:
             InvoiceLine.objects.create(invoice=invoice, description=f"Abonnement {plan.name} ({plan.get_billing_cycle_display()})",
                                        quantity=1, unit_price=plan.price)
@@ -473,6 +494,12 @@ def activate(order):
         who = None
     order.status, order.paid_at, order.result_id = "paid", timezone.now(), sub.pk
     order.save(update_fields=["status", "paid_at", "result_id", "updated_at"])
+    if order.individual_quote_id and order.amount > 0:
+        # Paiement en ligne reporté sur le devis, pour que le secrétariat voie le même « payé / reste » que l'apprenant.
+        from apps.admissions.models import IndividualQuote
+        q = IndividualQuote.objects.select_for_update().get(pk=order.individual_quote_id)
+        q.paid_amount = min(q.price, q.paid_amount + order.amount)
+        q.save(update_fields=["paid_amount", "updated_at"])
     msg = f"Votre abonnement « {plan.name} » est actif jusqu'au {end:%d/%m/%Y}."
     for u in {x for x in (order.created_by, who) if x}:
         notify(u, "subscription_active", "Abonnement activé", msg, channels=("inapp", "email"))

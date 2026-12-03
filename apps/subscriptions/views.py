@@ -362,9 +362,16 @@ class MySubscriptionView(APIView):
                                               "end_date": sub.end_date, "reason": sub.suspension_reason})
         latest = max((x.end_date for x in active), default=None)
         plan_rows = PlanSerializer(plans.order_by("sort_order", "price"), many=True).data
+        me = Learner.objects.filter(user=u).first() if audience == "individual" else None
         for row, plan in zip(plan_rows, plans.order_by("sort_order", "price")):
             st, en = services.next_period(plan, latest)
             row["starts_on"], row["ends_on"] = st, en
+            if me is not None:
+                # Montant réellement facturé à cet apprenant (reste à payer de son devis nouveau permis / extension,
+                # sinon prix du plan) : c'est ce que le web et le mobile affichent sur le bouton de souscription.
+                quote = services.quote_for_plan(me, plan)
+                row["price_for_you"] = quote.balance if quote is not None else plan.price
+                row["quote_id"] = quote.pk if quote is not None else None
         data["plans"] = plan_rows
         orders = SubscriptionOrder.objects.filter(created_by=u)[:8] if u.role != AKWABA_ADMIN else SubscriptionOrder.objects.none()
         data["orders"] = OrderSerializer(orders, many=True).data

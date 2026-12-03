@@ -1,8 +1,87 @@
+from django.test import override_settings
 from rest_framework.test import APIClient
 
-from apps.admissions.models import PermitBundle, PermitCandidate
+from apps.admissions.models import IndividualQuote, OfferCategoryPrice, PermitBundle, PermitCandidate
+from apps.billing.models import Invoice
 from apps.core.tests import Base, make_user
 from apps.organizations.models import Organization
+from apps.schools.models import Plan
+
+
+@override_settings(DEBUG=True, CINETPAY_MOCK=True)
+class OfferCategoryPriceTests(Base):
+    """Grille tarifaire des particuliers par catégorie : admin -> devis -> estimation web/mobile -> paiement."""
+
+    def setUp(self):
+        super().setUp()
+        for offer, cats, price in [("new_license", "A", 70000), ("new_license", "B", 150000), ("new_license", "AB", 200000),
+                                   ("new_license", "C", 250000), ("extension", "C", 120000)]:
+            OfferCategoryPrice.objects.create(school=self.school, offer=offer, categories=cats, price=price)
+        self.public = APIClient()
+
+    def estimate(self, offer, cats):
+        return self.public.get(f"/api/public/quote-estimate/?school={self.school.id}&offer={offer}&categories={cats}").json()
+
+    def test_estimate_exact_combo_then_sum_then_unknown(self):
+        self.assertEqual(int(self.estimate("new_license", "B,A")["price"]), 200000)   # combinaison AB tarifée
+        self.assertEqual(int(self.estimate("new_license", "B,C")["price"]), 400000)   # pas de BC : B + C
+        self.assertIsNone(self.estimate("new_license", "B,D")["price"])               # D sans tarif : sur devis
+        self.assertEqual(int(self.estimate("extension", "C")["price"]), 120000)
+        self.assertIsNone(self.estimate("theory_refresh", "B")["price"])
+
+    def test_admin_crud_normalizes_and_rejects_duplicates(self):
+        d = self.as_user(self.director)
+        r = d.post("/api/offer-category-prices/", {"offer": "new_license", "categories": "e,d", "price": 300000}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["categories"], "DE")
+        self.assertEqual(d.post("/api/offer-category-prices/", {"offer": "new_license", "categories": "ED", "price": 1}, format="json").status_code, 400)
+        self.assertEqual(d.post("/api/offer-category-prices/", {"offer": "new_license", "categories": "BX", "price": 1}, format="json").status_code, 400)
+        self.assertEqual(self.as_user(self.secretary).post("/api/offer-category-prices/", {"offer": "extension", "categories": "D", "price": 1}, format="json").status_code, 403)
+
+    def test_quote_priced_from_grid_on_submission_and_correction(self):
+        lc = self.as_user(self.lu)
+        r = lc.post("/api/my-quotes/", {"offer": "new_license", "categories_requested": ["A", "B"], "id_document_no": "CI777",
+                                        "birth_date": "1990-01-01"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        q = IndividualQuote.objects.get(pk=r.json()["id"])
+        self.assertEqual(int(q.base_price), 200000)
+        q.status = "correction_requested"
+        q.save()
+        r = lc.post(f"/api/my-quotes/{q.id}/resubmit/", {"categories_requested": ["B"]}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        q.refresh_from_db()
+        self.assertEqual(int(q.base_price), 150000)
+
+    def _quote(self, **kw):
+        return IndividualQuote.objects.create(school=self.school, offer="new_license", learner=self.learner, last_name="K",
+                                              first_name="Awa", categories_requested=["B"], status="approved", **kw)
+
+    def _subscribe(self, plan):
+        lc = self.as_user(self.lu)
+        r = lc.post("/api/subscription-orders/", {"plan": plan.id, "method": "cinetpay", "phone": "0707070707"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return lc, r.json()["order"]
+
+    def test_learner_pays_quote_balance_not_flat_plan_price(self):
+        plan = Plan.objects.create(audience="individual", school=self.school, name="Nouveau permis", price=15000,
+                                   billing_cycle="yearly", linked_offer="new_license")
+        q = self._quote(base_price=150000, negotiated_price=140000, paid_amount=40000)
+        lc = self.as_user(self.lu)
+        rows = {p["id"]: p for p in lc.get("/api/subscriptions/me/").json()["plans"]}
+        self.assertEqual(int(rows[plan.id]["price_for_you"]), 100000)
+        lc, order = self._subscribe(plan)
+        self.assertEqual(int(float(order["amount"])), 100000)
+        lc.post(f"/api/subscription-orders/{order['id']}/mock-confirm/", {"success": True}, format="json")
+        q.refresh_from_db()
+        self.assertEqual(int(q.paid_amount), 140000)
+        self.assertEqual(int(Invoice.objects.get(learner=self.learner).total), 100000)
+
+    def test_quote_without_price_falls_back_to_plan_price(self):
+        plan = Plan.objects.create(audience="individual", school=self.school, name="Nouveau permis", price=15000,
+                                   billing_cycle="yearly", linked_offer="new_license")
+        self._quote()   # sur devis, tarif pas encore fixé
+        _, order = self._subscribe(plan)
+        self.assertEqual(int(float(order["amount"])), 15000)
 
 
 class PermitBundleTests(Base):

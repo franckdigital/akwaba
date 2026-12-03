@@ -17,6 +17,10 @@ class SubscriptionOrder(TimeStamped):
     cohort_ids = models.JSONField(default=list, blank=True)
     recycling_items = models.ManyToManyField("admissions.RecyclingItem", blank=True, related_name="subscription_orders",
                                              help_text="Éléments choisis pour un achat à la carte (recyclage) ; vide = achat du pack complet.")
+    individual_quote = models.ForeignKey(
+        "admissions.IndividualQuote", null=True, blank=True, on_delete=models.SET_NULL, related_name="subscription_orders",
+        help_text="Devis réglé par cette commande (nouveau permis / extension) : le montant est celui du devis, "
+                  "et le paiement est reporté sur le devis à l'activation.")
     extra_seats = models.PositiveIntegerField(default=0)
     seats = models.PositiveIntegerField(default=0)
     amount = models.DecimalField(max_digits=12, decimal_places=0, default=0)

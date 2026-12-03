@@ -114,6 +114,45 @@ class OfferTypeConfig(TimeStamped):
         return f"{self.get_offer_display()} — {self.school}"
 
 
+PRICED_BY_CATEGORY_OFFERS = ("new_license", "extension")
+LICENSE_LETTERS = "ABCDE"
+
+
+def normalize_categories(cats):
+    """["b", "A"] ou "BA" -> "AB" : lettres A à E uniques, dans l'ordre A→E (clé d'une combinaison tarifée)."""
+    letters = "".join(cats) if isinstance(cats, (list, tuple)) else (cats or "")
+    letters = {c for c in letters.upper() if c in LICENSE_LETTERS}
+    return "".join(c for c in LICENSE_LETTERS if c in letters)
+
+
+class OfferCategoryPrice(TimeStamped):
+    """Grille tarifaire des particuliers, par auto-école : prix d'une catégorie (« B ») ou d'une combinaison
+    (« AB », « BCDE ») pour le nouveau permis de conduire ou l'extension, géré depuis l'admin.
+
+    Calcul du tarif d'une demande (cf. services.category_price) : la combinaison exacte demandée si elle est
+    tarifée, sinon la somme des catégories une à une ; si une catégorie n'a pas de tarif, la demande reste
+    « sur devis » (tarif fixé par le secrétariat)."""
+    OFFER_CHOICES = [("new_license", "Nouveau permis de conduire"), ("extension", "Extension de catégorie")]
+    school = models.ForeignKey("schools.School", on_delete=models.CASCADE, related_name="offer_category_prices")
+    offer = models.CharField("Type de demande", max_length=20, choices=OFFER_CHOICES)
+    categories = models.CharField("Catégorie(s)", max_length=10,
+                                  help_text="Une catégorie (B) ou une combinaison (AB, BCDE…), lettres A à E.")
+    price = models.DecimalField("Tarif (FCFA)", max_digits=12, decimal_places=0, default=0)
+    description = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["offer", "categories"]
+        unique_together = [("school", "offer", "categories")]
+
+    def __str__(self):
+        return f"{self.get_offer_display()} {self.categories} — {self.price}"
+
+    def save(self, *args, **kwargs):
+        self.categories = normalize_categories(self.categories)
+        super().save(*args, **kwargs)
+
+
 class RecyclingReminderSettings(TimeStamped):
     """Relance automatique et paramétrable depuis l'admin des titulaires d'un permis de conduire (§3.3)."""
     school = models.OneToOneField("schools.School", on_delete=models.CASCADE, related_name="recycling_reminder_settings")

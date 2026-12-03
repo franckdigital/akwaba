@@ -144,6 +144,42 @@ def compute_recycling_price(recycling_items):
     return sum((i.price for i in recycling_items), start=0)
 
 
+def category_price(school_id, offer, categories):
+    """Tarif catalogue (grille OfferCategoryPrice) d'un nouveau permis / d'une extension.
+
+    -> (prix ou None, lignes [{"categories", "price"}]). La combinaison exacte si elle est tarifée, sinon la
+    somme des catégories une à une ; None si une catégorie n'a pas de tarif actif (demande « sur devis »)."""
+    from .models import PRICED_BY_CATEGORY_OFFERS, OfferCategoryPrice, normalize_categories
+    key = normalize_categories(categories)
+    if offer not in PRICED_BY_CATEGORY_OFFERS or not key or not school_id:
+        return None, []
+    grid = {p.categories: p.price for p in OfferCategoryPrice.objects.filter(school_id=school_id, offer=offer, is_active=True)}
+    if key in grid:
+        return grid[key], [{"categories": key, "price": grid[key]}]
+    if any(c not in grid for c in key):
+        return None, []
+    lines = [{"categories": c, "price": grid[c]} for c in key]
+    return sum((ln["price"] for ln in lines), start=0), lines
+
+
+def catalogue_base_price(quote):
+    """Tarif catalogue d'une demande, selon son offre (0 = sur devis, fixé par le secrétariat)."""
+    if quote.offer in ("theory_refresh", "practical_refresh"):
+        return compute_recycling_price(quote.recycling_items.all()) if quote.pk else 0
+    cats = quote.categories_requested if quote.offer == "new_license" else quote.categories_to_add
+    price, _ = category_price(quote.school_id, quote.offer, cats or [])
+    return price or 0
+
+
+def refresh_base_price(quote, save=True):
+    """Recalcule le tarif de base d'une demande depuis le catalogue (dépôt ou correction par le candidat). Le tarif
+    négocié éventuel (negotiated_price) n'est pas touché et reste prioritaire."""
+    quote.base_price = catalogue_base_price(quote)
+    if save:
+        quote.save(update_fields=["base_price"])
+    return quote.base_price
+
+
 # §A — champs propres à l'offre qu'une correction (statut correction_requested -> submitted) peut mettre à
 # jour, communs au staff (IndividualQuoteViewSet.resubmit) ET au candidat lui-même (MyQuoteResubmitView) :
 # extrait ici pour ne JAMAIS dupliquer cette liste entre les deux call-sites. Volontairement SANS les champs
@@ -166,7 +202,8 @@ def apply_quote_resubmission(quote, data, extra_fields=()):
         from .models import RecyclingItem
         ids = data.get("recycling_items") or []
         quote.recycling_items.set(RecyclingItem.objects.filter(pk__in=ids, school=quote.school))
-        quote.base_price = compute_recycling_price(quote.recycling_items.all())
+    # Catégories ou modules corrigés : le tarif catalogue suit (enregistré par l'appelant avec quote.save()).
+    refresh_base_price(quote, save=False)
 
 
 # §B — tient le profil Learner synchronisé automatiquement à partir des informations renseignées par le
