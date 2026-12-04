@@ -32,7 +32,7 @@ def as_list(data, key):
 RECYCLING_ITEM_KIND = {"theory_refresh": "module", "practical_refresh": "package"}
 
 
-def recycling_items_for(plan, recycling_item_ids):
+def recycling_items_for(plan, recycling_item_ids, school_id=None):
     """Résout la sélection à la carte (modules/packages du catalogue RecyclingItem) pour un des 2 plans de
     recyclage. Renvoie [] si le plan n'est pas concerné ou si aucun id n'est fourni (= achat du pack complet,
     comportement inchangé). Si des ids sont fournis mais qu'aucun n'est valide, lève une erreur explicite plutôt
@@ -42,8 +42,9 @@ def recycling_items_for(plan, recycling_item_ids):
         return []
     from apps.admissions.models import RecyclingItem
     qs = RecyclingItem.objects.filter(pk__in=recycling_item_ids, kind=kind, is_active=True)
-    if plan.school_id:                         # plan rattaché à une auto-école précise (cas normal, cf. sync_plan_for_offer_config)
-        qs = qs.filter(school_id=plan.school_id)
+    school_id = plan.school_id or school_id    # plan rattaché à une auto-école (cas normal), sinon celle de l'achat
+    if school_id:
+        qs = qs.filter(school_id=school_id)
     items = list(qs)
     if not items:
         raise ValidationError({"recycling_items": "Aucun des éléments sélectionnés n'est valide pour ce plan."})
@@ -74,14 +75,50 @@ def quote_for_plan(learner, plan):
     return quote if quote is not None and quote.price > 0 else None
 
 
+def recycling_catalogue(plan, school_id=None):
+    """Modules (recyclage théorique) ou forfaits de séances (recyclage pratique) actifs proposés pour ce plan."""
+    kind = RECYCLING_ITEM_KIND.get(plan.linked_offer)
+    if not kind:
+        return []
+    from apps.admissions.models import RecyclingItem
+    qs = RecyclingItem.objects.filter(kind=kind, is_active=True)
+    school_id = plan.school_id or school_id          # plan Akwaba (sans auto-école) : catalogue de l'auto-école de l'achat
+    if school_id:
+        qs = qs.filter(school_id=school_id)
+    return list(qs)
+
+
+def recycling_selection_price(plan, items):
+    """Prix d'une sélection de modules / forfaits sur un plan de recyclage (règle unique web, mobile, serveur) :
+
+    - particulier : somme des éléments cochés ; s'il a TOUT coché, le prix du plan s'applique comme prix du
+      « pack complet » lorsqu'il est inférieur à cette somme (remise pack) ;
+    - organisation : le prix négocié du plan couvre le pack complet ; une sélection partielle le réduit au
+      prorata de la valeur des éléments retirés (le prix d'une place supplémentaire suit la même proportion).
+    Renvoie (prix de base, ratio appliqué aux places supplémentaires)."""
+    total = sum((Decimal(i.price) for i in items), Decimal(0))
+    catalogue = recycling_catalogue(plan, items[0].school_id if items else None)
+    full =sum((Decimal(i.price) for i in catalogue), Decimal(0))
+    is_full = {i.pk for i in items} >= {i.pk for i in catalogue}
+    if plan.audience == "organization":
+        if is_full or not full:
+            return Decimal(plan.price), Decimal(1)
+        ratio = total / full
+        return (Decimal(plan.price) * ratio).quantize(Decimal(1)), ratio
+    if is_full and 0 < Decimal(plan.price) < total:
+        return Decimal(plan.price), Decimal(1)
+    return total, Decimal(1)
+
+
 def price_for(plan, extra_seats=0, recycling_item_ids=None):
     """Prix d'une commande : prix du plan + places supplémentaires (organisations uniquement) — ou, pour un achat
-    à la carte sur un plan de recyclage, somme des éléments choisis du catalogue RecyclingItem."""
+    à la carte sur un plan de recyclage, prix de la sélection (cf. recycling_selection_price)."""
     items = recycling_items_for(plan, recycling_item_ids)
+    extra_unit = Decimal(plan.extra_beneficiary_price) if plan.audience == "organization" else Decimal(0)
     if items:
-        return sum((Decimal(i.price) for i in items), Decimal(0))
-    extra = plan.extra_beneficiary_price * extra_seats if plan.audience == "organization" else 0
-    return Decimal(plan.price) + Decimal(extra)
+        base, ratio = recycling_selection_price(plan, items)
+        return base + (extra_unit * ratio).quantize(Decimal(1)) * extra_seats
+    return Decimal(plan.price) + extra_unit * extra_seats
 
 
 def seats_used(sub):
@@ -330,11 +367,11 @@ def build_order(user, plan, data):
 
     # Achat à la carte (recyclage uniquement) : modules/séances choisis plutôt que le pack complet au prix plat.
     recycling_item_ids = [int(i) for i in as_list(data, "recycling_items")]
-    recycling_items = recycling_items_for(plan, recycling_item_ids)
+    recycling_items = recycling_items_for(plan, recycling_item_ids, school.id if school else None)
     # Nouveau permis / extension : on paie le devis (tarif par catégorie ou négocié), déduction faite de ce qui a
     # déjà été réglé au secrétariat — pas le tarif unique du plan.
     quote = quote_for_plan(learner, plan)
-    amount = quote.balance if quote is not None else price_for(plan, extra, recycling_item_ids)
+    amount = quote.balance if quote is not None else price_for(plan, extra, [i.pk for i in recycling_items])
     return dict(school=school, learner=learner, organization=org, cohort_ids=cohort_ids, extra_seats=extra, seats=seats,
                 amount=amount, currency=plan.currency, recycling_items=recycling_items, individual_quote=quote)
 
@@ -351,9 +388,19 @@ def create_order(user, plan, data):
     if plan.audience != "school" and order.amount > 0:
         invoice = Invoice.objects.create(school=order.school, learner=order.learner, organization=order.organization,
                                          title=f"Abonnement {plan.name}", total=order.amount, issue_date=today())
-        if recycling_items:        # achat à la carte : une ligne par élément choisi, plutôt qu'une ligne unique pour le pack
-            for item in recycling_items:
-                InvoiceLine.objects.create(invoice=invoice, description=item.label, quantity=1, unit_price=item.price)
+        extra_unit = plan.extra_beneficiary_price
+        if recycling_items:
+            base, ratio = recycling_selection_price(plan, recycling_items)
+            extra_unit = (Decimal(plan.extra_beneficiary_price) * ratio).quantize(Decimal(1))
+            if base == sum((Decimal(i.price) for i in recycling_items), Decimal(0)):
+                # prix = somme des éléments : une ligne par module / forfait choisi
+                for item in recycling_items:
+                    InvoiceLine.objects.create(invoice=invoice, description=item.label, quantity=1, unit_price=item.price)
+            else:
+                # pack complet remisé ou prix d'organisation au prorata : une ligne qui détaille le contenu
+                labels = ", ".join(i.label for i in recycling_items)
+                InvoiceLine.objects.create(invoice=invoice, quantity=1, unit_price=base,
+                                           description=f"{plan.name} — {labels}"[:255])
         elif order.individual_quote_id:
             q = order.individual_quote
             cats = ", ".join(q.categories_requested if q.offer == "new_license" else q.categories_to_add) or "—"
@@ -364,7 +411,7 @@ def create_order(user, plan, data):
                                        quantity=1, unit_price=plan.price)
         if order.extra_seats:
             InvoiceLine.objects.create(invoice=invoice, description="Places supplémentaires", quantity=order.extra_seats,
-                                       unit_price=plan.extra_beneficiary_price)
+                                       unit_price=extra_unit)
         order.invoice = invoice
         order.save(update_fields=["invoice"])
     return order

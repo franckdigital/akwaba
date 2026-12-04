@@ -813,6 +813,36 @@ class SubscriptionTests(Base):
         self.assertEqual(list(InvoiceLine.objects.filter(invoice=order4.invoice).values_list("unit_price", flat=True)), [Decimal("20000")])
         self.assertEqual(r4.json()["order"]["recycling_items"], [])
 
+        # tous les modules cochés (25 000) : le prix du pack complet (20 000) s'applique comme remise, une ligne
+        SubscriptionOrder.objects.all().delete()
+        r5 = self._buy(lc, plan, recycling_items=[m.id for m in modules])
+        self.assertEqual(r5.status_code, 201, r5.content)
+        self.assertEqual(int(r5.json()["order"]["amount"]), 20000)
+        order5 = SubscriptionOrder.objects.get(pk=r5.json()["order"]["id"])
+        self.assertEqual(order5.recycling_items.count(), 5)
+        self.assertEqual(list(InvoiceLine.objects.filter(invoice=order5.invoice).values_list("unit_price", flat=True)), [Decimal("20000")])
+        # pack plus cher que la somme des modules : la somme s'applique (jamais de pénalité à tout prendre)
+        plan.price = 40000
+        plan.save()
+        SubscriptionOrder.objects.all().delete()
+        self.assertEqual(int(self._buy(lc, plan, recycling_items=[m.id for m in modules]).json()["order"]["amount"]), 25000)
+
+    def test_org_recycling_selection_prorates_negotiated_price(self):
+        """Organisation : le prix négocié couvre le pack complet ; retirer des modules le réduit au prorata."""
+        from apps.admissions.models import RecyclingItem
+        plan = Plan.objects.create(audience="organization", school=self.school, name="Recyclage équipe", price=100000,
+                                   billing_cycle="yearly", linked_offer="theory_refresh", included_beneficiaries=0,
+                                   extra_beneficiary_price=10000)
+        modules = [RecyclingItem.objects.create(school=self.school, kind="module", label=f"M{i}", price=25000) for i in range(4)]
+        oc = self.as_user(self.orgadmin)
+        body = {"cohorts": [self.cohort.id], "organization": self.org.id}
+        r = self._buy(oc, plan, recycling_items=[modules[0].id], extra_seats=2, **body)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(int(r.json()["order"]["amount"]), 25000 + 2 * 2500)       # 1/4 du pack + places au 1/4 du prix
+        SubscriptionOrder.objects.all().delete()
+        r = self._buy(oc, plan, recycling_items=[m.id for m in modules], **body)
+        self.assertEqual(int(r.json()["order"]["amount"]), 100000)
+
     def test_individual_offer_linked_plan_requires_validated_matching_quote(self):
         """§B — décision produit : un plan attaché à une offre (Plan.linked_offer) ne se souscrit qu'une fois
         qu'une demande de devis pour CETTE offre précise a été validée par le secrétariat (statut
