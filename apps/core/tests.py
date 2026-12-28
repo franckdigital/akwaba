@@ -1862,7 +1862,7 @@ class MessageTemplateAndRejectReasonCrudTests(Base):
         self.assertEqual(r.status_code, 201, r.content)
         body = r.json()
         self.assertEqual(body["school"], self.school.id)
-        self.assertEqual(body["available_variables"], ["prenom", "nom", "offre", "prix", "lien_devis"])
+        self.assertEqual(body["available_variables"], ["prenom", "nom", "offre", "prix", "lien_devis", "lien_paiement"])
         r2 = c.patch(f"/api/message-templates/{body['id']}/", {"body": "Corps modifié {prenom}"}, format="json")
         self.assertEqual(r2.status_code, 200, r2.content)
         self.assertEqual(r2.json()["body"], "Corps modifié {prenom}")

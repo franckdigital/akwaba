@@ -389,6 +389,7 @@ def delete_account(user):
         for t in OutstandingToken.objects.filter(user=user):
             BlacklistedToken.objects.get_or_create(token=t)
         Notification.objects.filter(user=user).delete()
+        user.push_devices.all().delete()
         user.codes.all().delete()
         for rel in ("course_enrollments", "material_progress", "material_reviews", "virtual_class_attendances"):
             getattr(user, rel).all().delete()

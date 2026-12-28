@@ -139,6 +139,15 @@ class IndividualQuoteSerializer(BaseModelSerializer):
     balance = serializers.DecimalField(max_digits=12, decimal_places=0, read_only=True)
     quote_pdf_url = serializers.SerializerMethodField()
     recycling_items_detail = RecyclingItemSerializer(source="recycling_items", many=True, read_only=True)
+    payment_link = serializers.SerializerMethodField()
+
+    def get_payment_link(self, q):
+        """Lien de paiement sans connexion, pour le secrétariat (copie / renvoi). Jamais servi à un apprenant :
+        les applications mobiles ne doivent pas afficher de lien vers un autre moyen de paiement."""
+        req = self.context.get("request")
+        if req is None or getattr(req.user, "role", "") == "learner":
+            return None
+        return services.payment_link(q) or None
 
     class Meta:
         model = IndividualQuote
@@ -304,6 +313,16 @@ def _file_url(f, request=None):
     return request.build_absolute_uri(f.url) if request else f.url
 
 
+def _quote_messages(q, learner):
+    from apps.core.models import Notification
+    if not learner.user_id:
+        return []
+    names = {"email": "E-mail", "sms": "SMS", "whatsapp": "WhatsApp", "push": "Notification push"}
+    rows = Notification.objects.filter(user_id=learner.user_id, channel="inapp", ref=f"quote:{q.pk}")[:10]
+    return [{"id": n.id, "title": n.title, "message": n.message, "created_at": n.created_at, "is_read": n.is_read,
+             "sent_via": [names[c] for c in n.sent_via.split(",") if c in names]} for n in rows]
+
+
 def _my_quote_row(q, cfg, learner, request=None):
     return {
         "id": q.id, "offer": q.offer, "offer_label": q.get_offer_display(), "status": q.status,
@@ -322,6 +341,8 @@ def _my_quote_row(q, cfg, learner, request=None):
         "license_photo_front": _file_url(q.license_photo_front, request),
         "license_photo_back": _file_url(q.license_photo_back, request),
         "recycling_items": list(q.recycling_items.values_list("id", flat=True)),
+        # Messages reçus pour cette demande (copie « Application » de l'e-mail / WhatsApp / SMS)
+        "messages": _quote_messages(q, learner),
         "recycling_items_detail": [{"id": i.id, "label": i.label, "price": i.price, "kind": i.kind,
                                     "sessions_count": i.sessions_count, "duration_minutes": i.duration_minutes}
                                    for i in q.recycling_items.all()],

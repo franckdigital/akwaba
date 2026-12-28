@@ -106,3 +106,63 @@ class WhatsAppNotConfiguredTests(TestCase):
         with override_settings(WHATSAPP_PROVIDER="log"):
             notes = notify(u, "payment_reminder", "Rappel", "x", channels=("whatsapp",), use_settings=False)
         self.assertEqual(notes[0].status, "logged")
+
+
+from apps.core.tests import Base  # noqa: E402
+
+
+class PushTests(Base):
+    """Notifications push : enregistrement du téléphone, envoi groupé par paquets, jamais de lien de paiement."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        super().setUp()
+
+    def client_for(self, user):
+        return self.as_user(user)
+
+    def test_register_unregister_device(self):
+        from apps.core.models import PushDevice
+        c = self.client_for(self.lu)
+        self.assertEqual(c.post("/api/push-devices/", {"token": "nimporte"}, format="json").status_code, 400)
+        r = c.post("/api/push-devices/", {"token": "ExponentPushToken[abc]", "platform": "ios"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertTrue(PushDevice.objects.get(token="ExponentPushToken[abc]").is_active)
+        c.post("/api/push-devices/unregister/", {"token": "ExponentPushToken[abc]"}, format="json")
+        self.assertFalse(PushDevice.objects.get(token="ExponentPushToken[abc]").is_active)
+
+    @override_settings(PUSH_PROVIDER="expo")
+    def test_daily_reminders_grouped_and_batched_without_link(self):
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        from apps.billing.models import Invoice
+        from apps.billing.services import make_installments, send_installment_reminders
+        from apps.core.models import PushDevice
+        PushDevice.objects.create(user=self.lu, token="ExponentPushToken[x]")
+        inv = Invoice.objects.create(school=self.school, learner=self.learner, total=90000)
+        today = timezone.localdate()
+        make_installments(inv, 3, today - timedelta(days=1))
+        inv2 = Invoice.objects.create(school=self.school, learner=self.learner, total=20000)
+        make_installments(inv2, 1, today + timedelta(days=2))
+        with mock.patch("apps.core.push.deliver") as deliver:
+            self.assertEqual(send_installment_reminders(today), 1)       # un seul message pour l'apprenant
+        self.assertEqual(deliver.call_count, 1)                           # un seul envoi groupé
+        msgs = deliver.call_args[0][0]
+        self.assertEqual(len(msgs), 1)
+        self.assertNotIn("http", msgs[0]["body"])
+        self.assertEqual(msgs[0]["data"]["screen"], "Finance")
+
+    def test_dead_tokens_deactivated(self):
+        import json
+        from unittest import mock
+        from apps.core import push
+        from apps.core.models import PushDevice
+        PushDevice.objects.create(user=self.lu, token="ExponentPushToken[dead]")
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = json.dumps(
+            {"data": [{"status": "error", "details": {"error": "DeviceNotRegistered"}}]}).encode()
+        with mock.patch("urllib.request.urlopen", return_value=resp):
+            push.deliver([{"to": "ExponentPushToken[dead]", "title": "t", "body": "b"}])
+        self.assertFalse(PushDevice.objects.get().is_active)

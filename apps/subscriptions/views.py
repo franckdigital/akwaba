@@ -19,8 +19,8 @@ from apps.learners.models import Learner
 from apps.schools.models import Plan, Subscription
 from apps.schools.views import PlanSerializer
 
-from . import providers, services
-from .models import LearnerSubscription, OrganizationSubscription, SubscriptionOrder
+from . import paylink, providers, services
+from .models import LearnerSubscription, OrganizationSubscription, PromoCode, SubscriptionOrder
 
 
 def frontend_base(request):
@@ -56,6 +56,10 @@ class OrderSerializer(serializers.ModelSerializer):
     invoice_number = serializers.CharField(source="invoice.number", read_only=True, default=None)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     recycling_items = serializers.SerializerMethodField()
+    promo_code_label = serializers.SerializerMethodField()
+
+    def get_promo_code_label(self, o):
+        return f"{o.promo_code.code} ({o.promo_code.label})" if o.promo_code_id else None
 
     class Meta:
         model = SubscriptionOrder
@@ -78,7 +82,8 @@ class OrderViewSet(ScopedModelViewSet):
     learner_lookup = "learner__user"
     http_method_names = ["get", "post", "head", "options"]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
-    action_verbs = {"verify": "view", "mock_confirm": "create", "cancel": "create", "grant": "administer", "proof": "view"}
+    action_verbs = {"verify": "view", "mock_confirm": "create", "cancel": "create", "grant": "administer", "proof": "view",
+                    "preview": "create"}
     filterset_fields = ["status", "audience", "plan", "learner", "organization", "school"]
     search_fields = ["provider_ref", "plan__name", "learner__last_name", "organization__name"]
 
@@ -87,6 +92,20 @@ class OrderViewSet(ScopedModelViewSet):
         if self.request.user.role not in (AKWABA_ADMIN, DIRECTOR):
             qs = qs.exclude(audience="school")
         return qs
+
+    @action(detail=False, methods=["post"])
+    def preview(self, request):
+        """Prix avant paiement, code promo compris : {plan, promo_code, cohorts, extra_seats, recycling_items}.
+        Mêmes contrôles que la commande, sans rien enregistrer."""
+        plan = Plan.objects.filter(pk=request.data.get("plan")).first()
+        if not plan:
+            return Response({"plan": "Plan introuvable."}, status=400)
+        p = services.build_order(request.user, plan, request.data)
+        promo = p["promo_code"]
+        return Response({"amount_before": p["amount"] + p["discount_amount"], "discount": p["discount_amount"],
+                         "amount": p["amount"], "promo_code": promo.code if promo else None,
+                         "promo_label": promo.label if promo else None,
+                         "promo_description": promo.description if promo else ""})
 
     def create(self, request, *args, **kwargs):
         """Checkout : crée la commande puis lance le paiement CinetPay (ou l'encaissement manuel du personnel)."""
@@ -199,6 +218,70 @@ class LearnerSubSerializer(serializers.ModelSerializer):
     class Meta:
         model = LearnerSubscription
         fields = "__all__"
+
+
+class PromoCodeSerializer(BaseModelSerializer):
+    uses = serializers.SerializerMethodField()
+    label = serializers.CharField(read_only=True)
+    plan_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PromoCode
+        fields = ["id", "school", "code", "description", "discount_type", "value", "plans", "plan_names", "audience",
+                  "valid_from", "valid_until", "max_uses", "max_uses_per_customer", "is_active", "uses", "label",
+                  "created_at"]
+        read_only_fields = ["school"]
+        validators = []          # unicité (auto-école, code) contrôlée dans validate() : l'auto-école n'est pas saisie
+
+    def get_uses(self, o):
+        return o.orders.filter(status="paid").count()
+
+    def get_plan_names(self, o):
+        return [p.name for p in o.plans.all()]
+
+    def validate_code(self, v):
+        v = (v or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9_-]{3,40}", v):
+            raise serializers.ValidationError("3 à 40 caractères : lettres, chiffres, tiret ou tiret bas, sans espace.")
+        return v
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        school = self.instance.school if self.instance else (None if user.role == AKWABA_ADMIN else user.school)
+        kind = attrs.get("discount_type", getattr(self.instance, "discount_type", PromoCode.PERCENT))
+        value = attrs.get("value", getattr(self.instance, "value", None))
+        if value is None or value <= 0:
+            raise serializers.ValidationError({"value": "La réduction doit être positive."})
+        if kind == PromoCode.PERCENT and value > 100:
+            raise serializers.ValidationError({"value": "Un pourcentage ne peut pas dépasser 100."})
+        start, end = attrs.get("valid_from", getattr(self.instance, "valid_from", None)), attrs.get("valid_until", getattr(self.instance, "valid_until", None))
+        if start and end and end < start:
+            raise serializers.ValidationError({"valid_until": "La date de fin précède la date de début."})
+        code = attrs.get("code", getattr(self.instance, "code", ""))
+        dup = PromoCode.objects.filter(code=code, school=school).exclude(pk=getattr(self.instance, "pk", None))
+        if dup.exists():
+            raise serializers.ValidationError({"code": "Ce code existe déjà."})
+        for p in attrs.get("plans", []):
+            if p.audience not in ("individual", "organization") or (school is not None and p.school_id not in (None, school.id)):
+                raise serializers.ValidationError({"plans": f"Offre « {p.name} » non autorisée pour ce code."})
+        return attrs
+
+
+class PromoCodeViewSet(ScopedModelViewSet):
+    """Codes promotionnels sur les offres, paramétrés depuis l'administration (directeur, administrateur Akwaba)."""
+    resource = "promo_codes"
+    queryset = PromoCode.objects.prefetch_related("plans")
+    serializer_class = PromoCodeSerializer
+    filterset_fields = ["is_active", "discount_type", "audience", "school"]
+    search_fields = ["code", "description"]
+
+    def before_create(self, serializer, kwargs):
+        kwargs["created_by"] = self.request.user      # l'auto-école est imposée par ScopedModelViewSet (vide pour Akwaba)
+
+    def perform_destroy(self, instance):
+        if instance.orders.exists():
+            raise serializers.ValidationError({"detail": "Ce code a déjà servi : désactivez-le plutôt que de le supprimer."})
+        super().perform_destroy(instance)
 
 
 class LearnerSubscriptionViewSet(SuspensionMixin, ScopedModelViewSet):
@@ -420,3 +503,106 @@ class CinetPayWebhookView(APIView):
             return Response(status=502)
         audit.log(request, "cinetpay_webhook_invoice_payment", payment, new={"status": payment.status}, model="billing.Payment")
         return Response({"result": payment.status})
+
+
+# --------------------------------------------------------------------------- lien de paiement d'un devis (sans connexion)
+def _first_error(exc):
+    d = getattr(exc, "detail", exc)
+    while isinstance(d, (dict, list)):
+        d = next(iter(d.values())) if isinstance(d, dict) else (d[0] if d else "")
+    return str(d)
+
+
+class PayLinkView(APIView):
+    """Page publique /payer/<lien> : régler un devis particulier sans se connecter (lien signé, reçu par e-mail /
+    WhatsApp). GET : résumé ; POST preview / checkout / verify / mock-confirm. Ne donne accès qu'à ce paiement."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "paylink"
+
+    def _context(self, token):
+        try:
+            quote = paylink.resolve(token)
+        except paylink.LinkError as e:
+            return None, None, None, Response({"state": "invalid", "message": str(e)}, status=404)
+        user = quote.learner.user if quote.learner_id and quote.learner and quote.learner.user_id else None
+        plan = paylink.plan_for(quote)
+        return quote, user, plan, None
+
+    def _data(self, request):
+        return {"promo_code": request.data.get("promo_code") or "", "recycling_items": request.data.get("recycling_items") or [],
+                "phone": request.data.get("phone") or "", "method": "cinetpay"}
+
+    def get(self, request, token, step=None):
+        quote, user, plan, err = self._context(token)
+        if err:
+            return err
+        school = quote.school
+        cats = quote.categories_requested if quote.offer == "new_license" else quote.categories_to_add
+        info = {
+            "school": str(school), "school_phone": school.phone, "first_name": quote.first_name,
+            "offer": quote.offer, "offer_label": quote.get_offer_display(), "categories": cats or [],
+            "quote_number": quote.pk, "quote_price": quote.price, "already_paid": quote.paid_amount,
+            "plan": None, "mock": providers.is_mock(), "recycling_items": [],
+        }
+        if plan:
+            info["plan"] = {"name": plan.name, "description": plan.description, "features": plan.features or [],
+                            "cycle": plan.get_billing_cycle_display(), "includes_courses": plan.includes_courses,
+                            "includes_quizzes": plan.includes_quizzes, "includes_exams": plan.includes_exams}
+            info["recycling_items"] = [{"id": i.id, "label": i.label, "price": i.price}
+                                       for i in services.recycling_catalogue(plan, school.id)]
+        if user is None or plan is None:
+            info.update(state="unavailable", message="Le paiement en ligne n'est pas encore ouvert pour ce devis : "
+                                                     "contactez le secrétariat de l'auto-école.")
+            return Response(info)
+        try:
+            p = services.build_order(user, plan, {})
+        except (serializers.ValidationError, PermissionDenied) as e:
+            msg = _first_error(e)
+            current = services.current_learner_coverage(quote.learner)
+            paid = (current is not None and getattr(current.plan, "linked_offer", None) == quote.offer) or \
+                SubscriptionOrder.objects.filter(individual_quote=quote, status="paid").exists()
+            info.update(state="paid" if paid else "unavailable",
+                        message="Ce devis est déjà réglé : votre accès est actif." if paid else msg)
+            return Response(info)
+        info.update(state="payable", amount=p["amount"])
+        return Response(info)
+
+    def post(self, request, token, step=None):
+        quote, user, plan, err = self._context(token)
+        if err:
+            return err
+        if user is None or plan is None:
+            return Response({"detail": "Paiement en ligne indisponible pour ce devis."}, status=400)
+        data = self._data(request)
+        if step == "preview":
+            p = services.build_order(user, plan, data)
+            promo = p["promo_code"]
+            return Response({"amount_before": p["amount"] + p["discount_amount"], "discount": p["discount_amount"],
+                             "amount": p["amount"], "promo_code": promo.code if promo else None,
+                             "promo_label": promo.label if promo else None,
+                             "promo_description": promo.description if promo else ""})
+        if step == "checkout":
+            order = services.create_order(user, plan, data)
+            url = services.start_payment(order, user, frontend_base(request), return_qs=f"order={order.pk}&pay={token}")
+            order.refresh_from_db()
+            audit.log(request, "paylink_checkout", order, user=user, new={"quote": quote.pk, "amount": str(order.amount)})
+            return Response({"order": order.pk, "status": order.status, "redirect_url": url, "mock": providers.is_mock() and bool(url)},
+                            status=201)
+        order = SubscriptionOrder.objects.filter(pk=request.data.get("order"), learner=quote.learner).select_related("plan").first()
+        if order is None:
+            return Response({"detail": "Commande introuvable."}, status=404)
+        if step == "mock-confirm":
+            if not providers.is_mock():
+                return Response({"detail": "Simulation indisponible."}, status=404)
+            order = services.mock_confirm(order, request.data.get("success", True) not in (False, "false", "0"))
+        elif step == "verify":
+            try:
+                order = services.finalize(order)
+            except providers.PaymentError as e:
+                return Response({"detail": str(e)}, status=502)
+        else:
+            return Response({"detail": "Action inconnue."}, status=404)
+        return Response({"order": order.pk, "status": order.status, "amount": order.amount, "plan_name": order.plan.name,
+                         "discount": order.discount_amount, "provider_ref": order.provider_ref})

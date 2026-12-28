@@ -8,6 +8,7 @@ from django.db.models import F, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.core import push
 from apps.core.notify import notify
 from apps.core.permissions import (ACCOUNTANT, AKWABA_ADMIN, DIRECTOR, FINANCE_MANAGER, cash_can)
 
@@ -480,7 +481,7 @@ def send_reminder(invoice, user, channels=("inapp", "sms"), message=""):
     return ReminderLog.objects.create(school=invoice.school, invoice=invoice, channels=list(channels), message=text, sent_by=user)
 
 
-REMINDER_CHANNELS = ("email", "whatsapp", "sms", "inapp")
+REMINDER_CHANNELS = ("email", "whatsapp", "sms", "inapp", "push")
 
 
 def payment_template(first_name, total, school_name, due, link):
@@ -510,10 +511,19 @@ def send_grouped_reminders(user, invoices, channels=("email",), message=""):
             who = inv.organization.name if inv.organization_id else (inv.learner.full_name if inv.learner else "")
             skipped.append({"who": who, "invoice": inv.number, "reason": "Aucun compte apprenant à prévenir"})
     sent = []
+    with push.batch():                      # push envoyées par paquets à la fin de la boucle
+        _grouped_loop(by_learner, channels, message, user, sent, skipped, failed, link)
+    return {"learners": len(sent), "invoices": sum(s["invoices"] for s in sent), "sent": sent, "skipped": skipped,
+            "failed": failed}
+
+
+def _grouped_loop(by_learner, channels, message, user, sent, skipped, failed, link):
+    from .models import ReminderLog
     for invs in by_learner.values():
         learner = invs[0].learner
         u = learner.user
-        usable = [c for c in channels if c == "inapp" or (c == "email" and u.email) or (c in ("sms", "whatsapp") and u.phone)]
+        usable = [c for c in channels if c == "inapp" or (c == "email" and u.email) or (c in ("sms", "whatsapp") and u.phone)
+                  or (c == "push" and push.has_device(u))]
         if not usable:
             missing = "adresse e-mail" if channels == ["email"] else "coordonnées pour les canaux choisis"
             skipped.append({"who": learner.full_name, "invoice": ", ".join(i.number for i in invs), "reason": f"Pas d'{missing}"})
@@ -549,10 +559,9 @@ def send_grouped_reminders(user, invoices, channels=("email",), message=""):
             if n.status != "sent":
                 failed.append({"who": learner.full_name, "channel": n.channel,
                                "reason": "Aucun fournisseur configuré (message seulement journalisé)" if n.status == "logged"
+                               else "Aucun téléphone enregistré" if n.channel == "push"
                                else "Refusé par le fournisseur ou numéro manquant"})
         sent.append({"who": learner.full_name, "invoices": len(invs), "channels": usable})
-    return {"learners": len(sent), "invoices": sum(s["invoices"] for s in sent), "sent": sent, "skipped": skipped,
-            "failed": failed}
 
 
 @transaction.atomic

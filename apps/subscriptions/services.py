@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.utils import timezone
@@ -372,8 +373,16 @@ def build_order(user, plan, data):
     # déjà été réglé au secrétariat — pas le tarif unique du plan.
     quote = quote_for_plan(learner, plan)
     amount = quote.balance if quote is not None else price_for(plan, extra, [i.pk for i in recycling_items])
+    # Code promotionnel (paramétré dans l'administration) : réduction calculée et contrôlée ici, jamais par le navigateur
+    promo, discount = None, Decimal(0)
+    code = str(data.get("promo_code") or "").strip()
+    if code:
+        from . import promo as promo_rules
+        promo, discount = promo_rules.apply(code, plan, school, learner, org, amount)
+        amount = Decimal(amount) - discount
     return dict(school=school, learner=learner, organization=org, cohort_ids=cohort_ids, extra_seats=extra, seats=seats,
-                amount=amount, currency=plan.currency, recycling_items=recycling_items, individual_quote=quote)
+                amount=amount, currency=plan.currency, recycling_items=recycling_items, individual_quote=quote,
+                promo_code=promo, discount_amount=discount)
 
 
 @transaction.atomic
@@ -404,7 +413,7 @@ def create_order(user, plan, data):
         elif order.individual_quote_id:
             q = order.individual_quote
             cats = ", ".join(q.categories_requested if q.offer == "new_license" else q.categories_to_add) or "—"
-            InvoiceLine.objects.create(invoice=invoice, quantity=1, unit_price=order.amount,
+            InvoiceLine.objects.create(invoice=invoice, quantity=1, unit_price=order.amount + order.discount_amount,
                                        description=f"{plan.name} — catégorie(s) {cats} (devis n° {q.pk})")
         else:
             InvoiceLine.objects.create(invoice=invoice, description=f"Abonnement {plan.name} ({plan.get_billing_cycle_display()})",
@@ -412,12 +421,17 @@ def create_order(user, plan, data):
         if order.extra_seats:
             InvoiceLine.objects.create(invoice=invoice, description="Places supplémentaires", quantity=order.extra_seats,
                                        unit_price=extra_unit)
+        if order.discount_amount:
+            # les lignes gardent le prix normal ; la réduction du code promo figure sur la facture (et son PDF)
+            invoice.discount_amount = order.discount_amount
+            invoice.discount_reason = f"Code promo {order.promo_code.code} ({order.promo_code.label})"[:255]
+            invoice.save(update_fields=["discount_amount", "discount_reason"])
         order.invoice = invoice
         order.save(update_fields=["invoice"])
     return order
 
 
-def start_payment(order, user, base_url=None):
+def start_payment(order, user, base_url=None, return_qs=None):
     """Lance le paiement : CinetPay (redirection) ou encaissement manuel par le personnel. -> redirect_url ou None."""
     from apps.billing.models import Payment
     from apps.billing.services import confirm_payment
@@ -437,7 +451,7 @@ def start_payment(order, user, base_url=None):
         return None
     try:
         result = providers.init_payment(order, order.created_by or user, order.payer_phone or getattr(user, "phone", ""),
-                                        f"Abonnement {order.plan.name} #{order.pk}", base_url)
+                                        f"Abonnement {order.plan.name} #{order.pk}", base_url, return_qs=return_qs)
     except providers.PaymentError as e:
         invoice = order.invoice
         order.delete()          # rien n'a été encaissé : on ne garde ni commande ni facture orphelines
@@ -567,18 +581,31 @@ def expire_subscriptions():
 def send_subscription_reminders(days=(7, 3, 1)):
     """Rappels avant expiration (à planifier chaque jour, avec send_reminders)."""
     from apps.accounts.models import User
+    from apps.core import push
     t, sent = today(), 0
+    base = settings.PUBLIC_WEB_URL.rstrip("/")
+    with push.batch():
+        sent = _subscription_reminders(days, t, base, User)
+    return sent
+
+
+def _subscription_reminders(days, t, base, User):
+    sent = 0
     for d in days:
         target = t + timedelta(days=d)
         for sub in LearnerSubscription.objects.filter(status="active", end_date=target).select_related("learner__user", "plan"):
             if sub.learner.user:
+                text = f"« {sub.plan.name} » expire dans {d} jour(s)."
+                # lien de renouvellement : e-mail / SMS seulement (jamais dans l'application ni dans la push)
                 notify(sub.learner.user, "subscription_expiring", "Votre abonnement expire bientôt",
-                       f"« {sub.plan.name} » expire dans {d} jour(s). Renouvelez-le pour garder l'accès.", channels=("inapp", "sms"))
+                       f"{text} Pensez à le renouveler pour garder l'accès.", channels=None,
+                       external_message=f"{text} Renouvelez-le en ligne (Mobile Money ou carte) : {base}/my-subscription")
                 sent += 1
         for sub in OrganizationSubscription.objects.filter(status="active", end_date=target).select_related("organization", "plan"):
             for u in User.objects.filter(organization=sub.organization, role=ORG_ADMIN, is_active=True):
                 notify(u, "subscription_expiring", "Abonnement de l'organisation bientôt expiré",
-                       f"« {sub.plan.name} » expire dans {d} jour(s).", channels=("inapp", "email"))
+                       f"« {sub.plan.name} » expire dans {d} jour(s).", channels=None,
+                       external_message=f"« {sub.plan.name} » expire dans {d} jour(s). Renouvellement : {base}/subscriptions")
                 sent += 1
     return sent
 

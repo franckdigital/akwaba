@@ -68,15 +68,15 @@ ALERT_EVENTS = [
 ]
 DEFAULT_ALERT_CHANNELS = {
     "registration": ["inapp"], "registration_pending": ["inapp"], "registration_approved": ["inapp", "email", "whatsapp"],
-    "registration_rejected": ["inapp", "email", "whatsapp"], "quote_approved": ["email", "whatsapp"],
-    "quote_rejected": ["email", "whatsapp"], "quote_correction": ["email", "whatsapp"], "quote_quoted": ["email", "whatsapp"],
+    "registration_rejected": ["inapp", "email", "whatsapp"], "quote_approved": ["email", "whatsapp", "push"],
+    "quote_rejected": ["email", "whatsapp", "push"], "quote_correction": ["email", "whatsapp", "push"], "quote_quoted": ["email", "whatsapp", "push"],
     "individual_quote": ["inapp"], "quote_request": ["inapp"], "recycling_reminder": ["email", "whatsapp"],
-    "new_lesson": ["inapp", "sms"], "planning_change": ["inapp", "sms"], "result": ["inapp"], "exam_result": ["inapp"],
-    "certificate_ready": ["inapp", "email", "sms"], "payment_confirmed": ["inapp", "sms"], "schedule_settled": ["inapp"],
-    "installment_due_soon": ["inapp", "sms", "whatsapp", "email"], "installment_late": ["inapp", "sms", "whatsapp", "email"], "subscription_active": ["inapp"],
-    "subscription_failed": ["inapp"], "subscription_expiring": ["inapp", "sms"], "subscription_suspended": ["inapp", "sms"],
+    "new_lesson": ["inapp", "sms", "push"], "planning_change": ["inapp", "sms", "push"], "result": ["inapp"], "exam_result": ["inapp"],
+    "certificate_ready": ["inapp", "email", "sms", "push"], "payment_confirmed": ["inapp", "sms", "push"], "schedule_settled": ["inapp"],
+    "installment_due_soon": ["inapp", "push", "sms", "whatsapp", "email"], "installment_late": ["inapp", "push", "sms", "whatsapp", "email"], "subscription_active": ["inapp"],
+    "subscription_failed": ["inapp"], "subscription_expiring": ["inapp", "push", "sms", "email"], "subscription_suspended": ["inapp", "push", "sms"],
     "verification": ["email", "sms"],
-    "payment_failed": ["inapp"], "payment_received": ["inapp"], "payment_reminder": ["inapp", "sms", "whatsapp"],
+    "payment_failed": ["inapp"], "payment_received": ["inapp"], "payment_reminder": ["inapp", "push", "sms", "whatsapp"],
     "invoice_unpaid": ["inapp"], "expense_submitted": ["inapp"], "expense_validated": ["inapp"], "cash_gap": ["inapp", "email"],
     "cash_closed": ["inapp"], "refund_requested": ["inapp", "email"], "momo_suspect": ["inapp", "email"], "contact_message": ["inapp", "email"],
 }
@@ -111,10 +111,28 @@ class Notification(models.Model):
     message = models.TextField(blank=True)
     is_read = models.BooleanField(default=False)
     status = models.CharField(max_length=10, default="sent")
+    # Objet concerné (ex. "quote:12") : retrouver les messages d'un devis sur l'écran « Mes demandes »
+    ref = models.CharField(max_length=40, blank=True, db_index=True)
+    # Sur la copie « Application » : canaux par lesquels le même message est aussi parti (ex. "email,whatsapp")
+    sent_via = models.CharField(max_length=60, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class PushDevice(models.Model):
+    """Téléphone qui reçoit les notifications push d'un utilisateur (un jeton par installation de l'application)."""
+    PLATFORMS = [("android", "Android"), ("ios", "iOS")]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_devices")
+    token = models.CharField(max_length=255, unique=True)
+    platform = models.CharField(max_length=10, choices=PLATFORMS, default="android")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-last_seen"]
 
 
 class ContactMessage(models.Model):

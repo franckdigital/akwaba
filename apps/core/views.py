@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 
@@ -28,10 +29,30 @@ class AuditLogViewSet(ScopedModelViewSet):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
+    sent_via_labels = serializers.SerializerMethodField()
+    web_action = serializers.SerializerMethodField()
+
     class Meta:
         model = Notification
         fields = "__all__"
-        read_only_fields = ["user", "channel", "event", "title", "message", "created_at", "status"]
+        read_only_fields = ["user", "channel", "event", "title", "message", "created_at", "status", "ref", "sent_via"]
+
+    def get_sent_via_labels(self, n):
+        names = {"email": "E-mail", "sms": "SMS", "whatsapp": "WhatsApp", "push": "Notification push"}
+        return [names[c] for c in (n.sent_via or "").split(",") if c in names]
+
+    def get_web_action(self, n):
+        """Bouton affiché par le SITE seulement (l'application mobile l'ignore : pas de renvoi vers un autre moyen
+        de paiement dans les applications des stores)."""
+        if n.ref.startswith("quote:") and n.event == "quote_quoted":
+            from apps.admissions.models import IndividualQuote
+            from apps.admissions.services import payment_link
+            q = IndividualQuote.objects.filter(pk=n.ref.split(":", 1)[1]).first()
+            url = payment_link(q) if q else ""
+            return {"label": "Payer en ligne", "url": url} if url else None
+        if n.event in ("installment_due_soon", "installment_late", "payment_reminder"):
+            return {"label": "Payer mon échéance", "url": "/my-subscription"}
+        return None
 
 
 class NotificationViewSet(ScopedModelViewSet):
@@ -43,7 +64,11 @@ class NotificationViewSet(ScopedModelViewSet):
     filterset_fields = ["is_read", "event", "channel"]
 
     def get_queryset(self):
-        return Notification.objects.filter(user=self.request.user)
+        qs = Notification.objects.filter(user=self.request.user)
+        # Par défaut : la copie « Application » seulement (une ligne par message, pas une par canal)
+        if not self.request.query_params.get("channel"):
+            qs = qs.filter(channel="inapp")
+        return qs
 
     def create(self, request, *args, **kwargs):
         return Response(status=405)
@@ -56,6 +81,46 @@ class NotificationViewSet(ScopedModelViewSet):
     @action(detail=False, methods=["get"], url_path="unread-count")
     def unread_count(self, request):
         return Response({"count": self.get_queryset().filter(is_read=False).count()})
+
+
+class PushDeviceView(APIView):
+    """POST /api/push-devices/ {token, platform} : enregistre le téléphone de l'utilisateur connecté.
+    POST /api/push-devices/unregister/ {token} : à la déconnexion.
+    POST /api/push-devices/test/ : push d'essai vers ses propres téléphones.
+    GET /api/push-devices/status/ (direction) : fournisseur réglé et nombre de téléphones enregistrés."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, step=None):
+        from .models import PushDevice
+        from . import push
+        if step != "status" or getattr(request.user, "role", "") not in ("akwaba_admin", "director"):
+            return Response(status=404)
+        qs = PushDevice.objects.filter(is_active=True)
+        if request.user.role != "akwaba_admin":
+            qs = qs.filter(user__school_id=request.user.school_id)
+        return Response({"configured": push.is_configured(), "devices": qs.count(),
+                         "users": qs.values("user").distinct().count(), "mine": push.has_device(request.user)})
+
+    def post(self, request, step=None):
+        from .models import PushDevice
+        from . import push
+        token = str(request.data.get("token", "")).strip()
+        if step == "test":
+            status = push.send(request.user, "Notification de test",
+                               "Les notifications push de l'auto-école arrivent bien sur ce téléphone.", event="test")
+            msg = {"sent": "Notification envoyée.", "logged": "Aucun fournisseur réglé (PUSH_PROVIDER=log) : message seulement journalisé.",
+                   "failed": "Aucun téléphone enregistré pour votre compte : connectez-vous une fois dans l'application et acceptez les notifications."}[status]
+            return Response({"status": status, "detail": msg})
+        if not token or len(token) > 255 or not token.startswith(("ExponentPushToken[", "ExpoPushToken[")):
+            return Response({"token": "Jeton de notification invalide."}, status=400)
+        if step == "unregister":
+            PushDevice.objects.filter(token=token, user=request.user).update(is_active=False)
+            return Response({"ok": True})
+        if step:
+            return Response(status=404)
+        platform = request.data.get("platform") if request.data.get("platform") in ("android", "ios") else "android"
+        PushDevice.objects.update_or_create(token=token, defaults={"user": request.user, "platform": platform, "is_active": True})
+        return Response({"ok": True}, status=201)
 
 
 ALL_CHANNELS = [("inapp", "Application"), ("email", "E-mail"), ("sms", "SMS"), ("whatsapp", "WhatsApp"), ("push", "Push")]

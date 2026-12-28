@@ -56,6 +56,7 @@ RESOURCES = [
     "cash_registers", "cash_sessions", "cash_movements", "financial_accounts", "transfers", "refunds",
     "revenue_categories", "expense_categories", "fee_rules", "cash_permissions", "payment_reminders", "receipts",
     "finance_settings", "cash_reports", "contact_messages",
+    "promo_codes",   # codes promotionnels sur les offres : directeur et administrateur Akwaba (via « * »)
 ]
 CASH_RESOURCES = ["cash_registers", "cash_sessions", "cash_movements", "financial_accounts", "transfers", "refunds",
                   "revenue_categories", "expense_categories", "fee_rules", "cash_permissions", "payment_reminders", "receipts",

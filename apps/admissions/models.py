@@ -379,7 +379,7 @@ class PermitCandidate(TimeStamped):
 AVAILABLE_VARIABLES = {
     "quote_approved": ["prenom", "nom", "offre"],
     "quote_correction_default": ["prenom", "nom", "offre"],
-    "quote_quoted": ["prenom", "nom", "offre", "prix", "lien_devis"],
+    "quote_quoted": ["prenom", "nom", "offre", "prix", "lien_devis", "lien_paiement"],
     "account_created": ["prenom", "nom", "email", "mot_de_passe", "code_cohorte"],
 }
 

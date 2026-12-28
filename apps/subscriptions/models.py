@@ -4,6 +4,48 @@ from django.utils import timezone
 from apps.core.models import TimeStamped
 
 
+class PromoCode(TimeStamped):
+    """Code promotionnel sur les offres (plans), paramétré depuis l'administration (directeur, administrateur Akwaba).
+    Saisi par l'acheteur au paiement sur le site ; jamais dans les applications mobiles, qui ne vendent pas d'abonnement."""
+    PERCENT, AMOUNT = "percent", "amount"
+    KINDS = [(PERCENT, "Pourcentage"), (AMOUNT, "Montant fixe (FCFA)")]
+    AUDIENCES = [("", "Particuliers et organisations"), ("individual", "Particuliers"), ("organization", "Organisations")]
+    school = models.ForeignKey("schools.School", null=True, blank=True, on_delete=models.CASCADE, related_name="promo_codes",
+                               help_text="Vide : valable dans toutes les auto-écoles (créé par Akwaba)")
+    code = models.CharField(max_length=40)
+    description = models.CharField(max_length=255, blank=True)
+    discount_type = models.CharField("Type de réduction", max_length=10, choices=KINDS, default=PERCENT)
+    value = models.DecimalField("Valeur (% ou FCFA)", max_digits=12, decimal_places=2)
+    plans = models.ManyToManyField("schools.Plan", blank=True, related_name="promo_codes",
+                                   help_text="Offres concernées ; aucune = toutes les offres")
+    audience = models.CharField("Public", max_length=15, choices=AUDIENCES, blank=True)
+    valid_from = models.DateField("Valable à partir du", null=True, blank=True)
+    valid_until = models.DateField("Valable jusqu'au", null=True, blank=True)
+    max_uses = models.PositiveIntegerField("Utilisations maximum (toutes personnes)", null=True, blank=True,
+                                           help_text="Vide : illimité")
+    max_uses_per_customer = models.PositiveIntegerField("Utilisations maximum par client", null=True, blank=True, default=1,
+                                                        help_text="Vide : illimité")
+    is_active = models.BooleanField("Actif", default=True)
+    created_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["school", "code"], name="uniq_promo_code_per_school")]
+
+    def save(self, *args, **kwargs):
+        self.code = (self.code or "").strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.code
+
+    @property
+    def label(self):
+        if self.discount_type == self.PERCENT:
+            return f"-{self.value.normalize():f} %"
+        return f"-{int(self.value):,} FCFA".replace(",", " ")
+
+
 class SubscriptionOrder(TimeStamped):
     """Commande d'abonnement : achat d'un plan par un particulier, une organisation (cohortes) ou une auto-école."""
     STATUS = [("pending", "En attente de paiement"), ("paid", "Payée"), ("failed", "Échouée"), ("cancelled", "Annulée")]
@@ -30,6 +72,8 @@ class SubscriptionOrder(TimeStamped):
     payer_phone = models.CharField(max_length=30, blank=True)
     provider_ref = models.CharField(max_length=100, blank=True, db_index=True)
     invoice = models.OneToOneField("billing.Invoice", null=True, blank=True, on_delete=models.SET_NULL, related_name="subscription_order")
+    promo_code = models.ForeignKey(PromoCode, null=True, blank=True, on_delete=models.SET_NULL, related_name="orders")
+    discount_amount = models.DecimalField("Réduction (code promo)", max_digits=12, decimal_places=0, default=0)
     paid_at = models.DateTimeField(null=True, blank=True)
     raw_payload = models.JSONField(null=True, blank=True)
     result_id = models.PositiveIntegerField(null=True, blank=True, help_text="Id de l'abonnement activé")

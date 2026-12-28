@@ -665,9 +665,10 @@ class StoreRulesTests(CashBase):
         inapp = notes.filter(channel="inapp")
         self.assertTrue(inapp.exists())
         self.assertFalse(any(link in n.message for n in inapp))
-        outside = notes.exclude(channel="inapp")
+        outside = notes.exclude(channel__in=("inapp", "push"))
         self.assertEqual(set(outside.values_list("channel", flat=True)), {"sms", "whatsapp", "email"})
         self.assertTrue(all(link in n.message for n in outside))
+        self.assertFalse(any(link in n.message for n in notes.filter(channel="push")))   # push : jamais de lien
 
     def test_upcoming_installment_uses_admin_event_name(self):
         from apps.billing.services import make_installments, send_installment_reminders

@@ -115,7 +115,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.FlexiblePagination",
     "PAGE_SIZE": 50,
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"login": "30/min", "auth": "60/min", "verify": "20/min", "webhook": "600/min"},
+    "DEFAULT_THROTTLE_RATES": {"login": "30/min", "auth": "60/min", "verify": "20/min", "webhook": "600/min", "paylink": "60/min"},
 }
 
 SIMPLE_JWT = {
@@ -195,6 +195,9 @@ WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v21.0")
 WHATSAPP_TEMPLATE_PAYMENT = os.environ.get("WHATSAPP_TEMPLATE_PAYMENT", "rappel_paiement")
 WHATSAPP_TEMPLATE_LANG = os.environ.get("WHATSAPP_TEMPLATE_LANG", "fr")
 SMS_PROVIDER = os.environ.get("SMS_PROVIDER", "log")
+# Notifications push : "expo" (service Expo -> Firebase Cloud Messaging pour Android, APNs pour iOS) ou "log"
+PUSH_PROVIDER = os.environ.get("PUSH_PROVIDER", "log")
+EXPO_ACCESS_TOKEN = os.environ.get("EXPO_ACCESS_TOKEN", "")   # seulement si « Enhanced push security » est activé sur Expo
 TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
 TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
 TWILIO_SMS_FROM = os.environ.get("TWILIO_SMS_FROM", "")

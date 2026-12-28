@@ -219,32 +219,49 @@ def create_learner_enrollment_invoice(learner, cohort):
 
 
 def send_installment_reminders(today=None):
-    """Rappels : échéance à J-3, du jour, en retard. À lancer chaque jour (cron / Celery beat)."""
+    """Rappels quotidiens des échéances (J-3, du jour, en retard). À lancer chaque jour (cron / timer).
+
+    Un seul message par apprenant, qui réunit toutes ses échéances à venir ou en retard, sur les canaux réglés
+    dans l'admin (AlertSetting installment_due_soon / installment_late) : push, SMS, WhatsApp, e-mail, application.
+    Les push partent par paquets à la fin (push.batch). Retourne le nombre d'apprenants prévenus."""
+    from apps.core import push
     today = today or timezone.localdate()
-    sent = 0
+    base = settings.PUBLIC_WEB_URL.rstrip("/")
+    by_learner = {}
     for inst in Installment.objects.filter(paid_amount__lt=F("amount"), due_date__lte=today + timedelta(days=3)).select_related(
-            "invoice__learner__user", "invoice__school"):
+            "invoice__learner__user", "invoice__school").order_by("due_date"):
         learner = inst.invoice.learner
-        if not learner or not learner.user:
-            continue
-        # noms d'événements = ceux réglables dans l'admin (AlertSetting) : installment_due_soon / installment_late
-        if inst.due_date < today:
-            event, title = "installment_late", "Échéance en retard"
-        elif inst.due_date == today:
-            event, title = "installment_due_soon", "Échéance du jour"
-        else:
-            event, title = "installment_due_soon", "Échéance prochaine"
-        text = f"{int(inst.balance)} FCFA à régler avant le {inst.due_date:%d/%m/%Y}."
-        # Le lien de paiement en ligne ne part que par e-mail / SMS / WhatsApp, jamais dans la notification
-        # affichée par l'application mobile (règle 3.1.3 d'Apple, même principe chez Google Play).
-        link = f"{text} Payez en ligne (Mobile Money ou carte) : {settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"
-        school = inst.invoice.school
-        due = f"échéance du {inst.due_date:%d/%m/%Y}" + (", en retard" if inst.due_date < today else "")
-        notify(learner.user, event, title, text, channels=None, external_message=link,
-               whatsapp_template=cash_services.payment_template(
-                   learner.user.first_name, inst.balance, school.commercial_name or school.legal_name, due,
-                   f"{settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"))
-        sent += 1
+        if learner and learner.user:
+            by_learner.setdefault(learner.pk, []).append(inst)
+    sent = 0
+    with push.batch():
+        for insts in by_learner.values():
+            learner, school = insts[0].invoice.learner, insts[0].invoice.school
+            late = [i for i in insts if i.due_date < today]
+            total = sum(int(i.balance) for i in insts)
+            # noms d'évènements = ceux réglables dans l'admin (AlertSetting)
+            if late:
+                event, title = "installment_late", "Échéance en retard" if len(insts) == 1 else f"{len(insts)} échéances à régler"
+            elif insts[0].due_date == today:
+                event, title = "installment_due_soon", "Échéance du jour" if len(insts) == 1 else f"{len(insts)} échéances à régler"
+            else:
+                event, title = "installment_due_soon", "Échéance prochaine" if len(insts) == 1 else f"{len(insts)} échéances à régler"
+            if len(insts) == 1:
+                text = f"{total} FCFA à régler avant le {insts[0].due_date:%d/%m/%Y}."
+            else:
+                text = f"{total} FCFA au total : " + " ; ".join(
+                    f"{int(i.balance)} FCFA le {i.due_date:%d/%m/%Y}" + (" (en retard)" if i.due_date < today else "") for i in insts) + "."
+            # Le lien de paiement en ligne ne part que par e-mail / SMS / WhatsApp, jamais dans l'application ni
+            # dans une push (règle 3.1.3 d'Apple, même principe chez Google Play).
+            link = f"{text} Payez en ligne (Mobile Money ou carte) : {base}/my-subscription"
+            first = insts[0]
+            due = f"échéance du {first.due_date:%d/%m/%Y}" + (", en retard" if first.due_date < today else "")
+            if len(insts) > 1:
+                due += f" (et {len(insts) - 1} autre{'s' if len(insts) > 2 else ''})"
+            notify(learner.user, event, title, text, channels=None, external_message=link,
+                   whatsapp_template=cash_services.payment_template(
+                       learner.user.first_name, total, school.commercial_name or school.legal_name, due, f"{base}/my-subscription"))
+            sent += 1
     return sent
 
 

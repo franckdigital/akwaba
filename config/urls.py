@@ -61,6 +61,7 @@ r("permit-candidates", admissions.PermitCandidateViewSet, basename="permit-candi
 r("permit-bundles", admissions.PermitBundleViewSet, basename="permit-bundle")
 r("offer-category-prices", admissions.OfferCategoryPriceViewSet, basename="offer-category-price")
 r("subscription-orders", subs.OrderViewSet, basename="subscription-order")
+r("promo-codes", subs.PromoCodeViewSet, basename="promo-code")
 r("learner-subscriptions", subs.LearnerSubscriptionViewSet, basename="learner-subscription")
 r("organization-subscriptions", subs.OrganizationSubscriptionViewSet, basename="organization-subscription")
 r("invoices", billing.InvoiceViewSet, basename="invoice")
@@ -111,6 +112,8 @@ urlpatterns = [
     path("api/auth/", include(auth_patterns)),
     path("api/public/schools/", schools.public_schools),
     path("api/public/app-version/", core.app_version),
+    path("api/push-devices/", core.PushDeviceView.as_view()),
+    path("api/push-devices/<str:step>/", core.PushDeviceView.as_view()),
     path("api/public/contact/", core.public_contact),
     path("api/public/organizations/", orgs.public_organizations),
     path("api/public/cohort-code/<str:code>/", orgs.public_cohort_code),
@@ -135,6 +138,8 @@ urlpatterns = [
     path("api/reports/cash-flow/", cash.CashFlowReportView.as_view()),
     path("api/reports/debtors/", cash.UnpaidReportView.as_view()),
     path("api/subscriptions/me/", subs.MySubscriptionView.as_view()),
+    path("api/pay/<str:token>/", subs.PayLinkView.as_view()),
+    path("api/pay/<str:token>/<str:step>/", subs.PayLinkView.as_view()),
     path("api/subscriptions/cinetpay-webhook/", subs.CinetPayWebhookView.as_view()),
     path("api/reports/dashboard/", reports.DashboardView.as_view()),
     path("api/reports/kpis/", reports.KpiView.as_view()),

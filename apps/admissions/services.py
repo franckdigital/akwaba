@@ -11,6 +11,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.core.messaging import send_text
+from apps.core.models import DEFAULT_ALERT_CHANNELS
 from apps.core.notify import notify, notify_contact
 
 from .models import (ACTIVE_STATUSES, PERIODIC_CATEGORIES, IndividualQuote, MessageTemplate, RecyclingReminderLog,
@@ -322,7 +323,8 @@ DEFAULT_QUOTE_APPROVED_BODY = ("Bonjour {prenom}, votre demande de devis a été
 DEFAULT_QUOTE_CORRECTION_DEFAULT_BODY = "Veuillez vérifier la conformité des informations de votre pièce d'identité."
 
 DEFAULT_QUOTE_QUOTED_SUBJECT = "Votre devis est disponible"
-DEFAULT_QUOTE_QUOTED_BODY = "Bonjour {prenom}, voici votre devis Auto-École Akwaba Treichville{lien_devis}\nTarif : {prix} FCFA."
+DEFAULT_QUOTE_QUOTED_BODY = ("Bonjour {prenom}, voici votre devis Auto-École Akwaba Treichville{lien_devis}\nTarif : {prix} FCFA."
+                             "{lien_paiement}\nVous pouvez aussi régler à l'agence.")
 
 DEFAULT_ACCOUNT_CREATED_SUBJECT = "Votre compte Auto-École Akwaba Treichville"
 DEFAULT_ACCOUNT_CREATED_BODY = ("Bonjour {prenom}, votre compte Auto-École Akwaba Treichville a été créé.\n"
@@ -340,7 +342,7 @@ def default_correction_note(quote):
     return render_template(body_tpl, prenom=quote.first_name, nom=quote.last_name, offre=quote.get_offer_display())
 
 
-def _quote_pdf_message(quote):
+def _quote_pdf_message(quote, with_payment=True):
     """Sujet + corps du message « devis disponible » (PDF chiffré) — réutilisé à la fois par send_quote()
     (bouton d'envoi manuel, un seul canal) et par notify_quote_decision() (canal complémentaire, cf. §C) :
     UN SEUL gabarit (key="quote_quoted") pour les deux, plutôt que deux textes légèrement différents comme
@@ -349,9 +351,24 @@ def _quote_pdf_message(quote):
     subject = (tpl.subject if tpl and tpl.subject else DEFAULT_QUOTE_QUOTED_SUBJECT)
     body_tpl = tpl.body if tpl else DEFAULT_QUOTE_QUOTED_BODY
     lien_devis = f" : {settings.BACKEND_BASE_URL}{quote.quote_pdf.url}" if quote.quote_pdf else ""
+    # Lien de paiement sécurisé (sans connexion) : seulement si l'offre est payable en ligne pour ce devis
+    url = payment_link(quote) if with_payment else ""
+    lien_paiement = f"\n\nPayer en ligne (Mobile Money ou carte), sans mot de passe : {url}" if url else ""
     body = render_template(body_tpl, prenom=quote.first_name, nom=quote.last_name, offre=quote.get_offer_display(),
-                           prix=int(quote.price), lien_devis=lien_devis)
+                           prix=int(quote.price), lien_devis=lien_devis, lien_paiement=lien_paiement)
+    if url and "{lien_paiement}" not in body_tpl:
+        # gabarit personnalisé dans l'admin sans la variable : le lien est ajouté à la fin
+        body = body.rstrip() + lien_paiement
     return subject, body
+
+
+def payment_link(quote):
+    """Lien de paiement en ligne du devis, ou "" s'il n'est pas (encore) payable : pas de compte apprenant, pas
+    d'offre en vente liée, ou rien à payer."""
+    from apps.subscriptions import paylink
+    if not quote.learner_id or quote.price <= 0 or quote.balance <= 0 or paylink.plan_for(quote) is None:
+        return ""
+    return paylink.url_for(quote)
 
 
 def send_quote(quote, channel):
@@ -460,11 +477,39 @@ def notify_quote_decision(quote, exclude_channel=None):
         return []
     event, message_fn = entry
     channels = tuple(c for c in ("email", "whatsapp") if c != exclude_channel)
-    if not channels:
-        return []
     title, message = message_fn(quote)
-    return notify_contact(event, title, message, email=quote.email, phone=quote.phone,
-                          school_id=quote.school_id, channels=channels)
+    sent = notify_contact(event, title, message, email=quote.email, phone=quote.phone,
+                          school_id=quote.school_id, channels=channels) if channels else []
+    _quote_inapp_copy(quote, event, ([exclude_channel] if exclude_channel else []) + list(sent))
+    return sent
+
+
+def _quote_inapp_copy(quote, event, sent_via):
+    """Le même message, dans le compte de l'apprenant (notifications et écran « Mes demandes », site et mobile).
+    Sans lien de paiement : il serait aussi affiché dans l'application mobile. Le site ajoute son propre bouton."""
+    from apps.core.notify import _get_setting, _render, inapp_copy
+    user = getattr(quote.learner, "user", None) if quote.learner_id else None
+    if user is None:
+        return None
+    setting = _get_setting(event, quote.school_id)
+    if setting is not None and not setting.is_active:
+        return None
+    title, message = (_quote_pdf_message(quote, with_payment=False) if event == "quote_quoted"
+                      else QUOTE_DECISION_NOTIFICATIONS[quote.status][1](quote))
+    title, message = _render(setting, title, message)
+    from apps.core import push
+    channels = setting.channels if setting is not None else DEFAULT_ALERT_CHANNELS.get(event, [])
+    if "push" in (channels or []) and push.send(user, title, _short(message), event=event) != "failed":
+        sent_via = list(sent_via) + ["push"]
+    return inapp_copy(user, event, title, message, ref=f"quote:{quote.pk}",
+                      sent_via=[c for c in dict.fromkeys(sent_via) if c])
+
+
+def _short(text, n=180):
+    """Aperçu d'une push : premier paragraphe utile, coupé proprement."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip() and not l.strip().lower().startswith("bonjour")]
+    t = " ".join(lines)
+    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
 
 
 def send_account_created_credentials(user, password, school_id=None, cohort=None):
