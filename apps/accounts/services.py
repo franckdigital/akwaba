@@ -353,3 +353,103 @@ def run_import(fileobj, actor, school, commit):
             pass   # l'import ne doit jamais échouer à cause d'un envoi (email/WhatsApp mal configuré, etc.)
     return {"total": total, "valid": len(valid), "created": created, "error_count": len(errors), "errors": errors[:300],
             "preview": valid[:30], "credentials": credentials, "dry_run": not commit}
+
+
+# ---------------------------------------------------------------- suppression de compte (exigée par Apple et Google)
+DELETED_LABEL = "Compte supprimé"
+
+
+def _delete_files(instance, *fields):
+    """Efface les fichiers du disque une fois la transaction validée, et vide les champs correspondants."""
+    for name in fields:
+        f = getattr(instance, name)
+        if f:
+            transaction.on_commit(lambda storage=f.storage, path=f.name: storage.delete(path))
+            setattr(instance, name, None)
+
+
+def delete_account(user):
+    """Supprime l'accès et les données personnelles d'un apprenant ou d'un moniteur.
+
+    Le compte est vidé et désactivé plutôt qu'effacé en base : les pièces comptables y restent rattachées. Le nom
+    n'est conservé sur le dossier que s'il existe des factures ou paiements (obligation légale de conservation)."""
+    from django.utils import timezone
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+    from apps.admissions.models import IndividualQuote
+    from apps.billing.models import Invoice
+    from apps.core.models import AuditLog, Notification
+    from apps.learners.models import Learner
+    from apps.pedagogy.models import MaterialAnswer, MaterialQuestion
+    from apps.practice.models import Instructor, Lesson
+    from apps.subscriptions.models import LearnerSubscription, SubscriptionOrder
+
+    with transaction.atomic():
+        old_label, old_email = str(user), user.email
+        for t in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(token=t)
+        Notification.objects.filter(user=user).delete()
+        user.codes.all().delete()
+        for rel in ("course_enrollments", "material_progress", "material_reviews", "virtual_class_attendances"):
+            getattr(user, rel).all().delete()
+        MaterialAnswer.objects.filter(author=user).delete()
+        MaterialQuestion.objects.filter(author=user).delete()
+
+        learner = Learner.objects.filter(user=user).first()
+        if learner is not None:
+            quotes = IndividualQuote.objects.filter(learner=learner)
+            if learner.quote_id:
+                quotes = quotes | IndividualQuote.objects.filter(pk=learner.quote_id)
+            keep_name = Invoice.objects.filter(learner=learner).exists()
+            for q in quotes.distinct():
+                _delete_files(q, "license_photo_front", "license_photo_back", "quote_pdf")
+                q.id_document_type = q.id_document_no = q.id_document_hash = ""
+                q.phone = q.email = q.residence = q.license_no = ""
+                q.birth_date = None
+                if not keep_name:
+                    q.first_name, q.last_name = "", DELETED_LABEL
+                q.save()
+            for d in learner.documents.all():
+                _delete_files(d, "file")
+                d.delete()
+            learner.attempts.all().delete()
+            Lesson.objects.filter(learner=learner, status="planned", start__gt=timezone.now()).update(status="cancelled")
+            LearnerSubscription.objects.filter(learner=learner, status="active").update(status="cancelled")
+            SubscriptionOrder.objects.filter(learner=learner, status="pending").update(status="cancelled")
+            SubscriptionOrder.objects.filter(learner=learner).update(payer_phone="")
+            _delete_files(learner, "photo")
+            # le matricule reprend le numéro de pièce d'identité (Learner.sync_matricule) : remplacé par un n° neutre
+            learner.id_document_type = learner.id_document_no = learner.id_document_hash = ""
+            learner.matricule = f"SUPPR-{learner.pk}"
+            learner.phone = learner.email = learner.address = learner.residence = ""
+            learner.license_no = learner.employee_ref = learner.zone = learner.sex = ""
+            learner.birth_date = None
+            if not keep_name:
+                learner.first_name, learner.last_name = "", DELETED_LABEL
+            learner.user = None
+            learner.save()
+            AuditLog.objects.filter(model="learners.Learner", object_id=str(learner.pk)).update(
+                object_repr=DELETED_LABEL, old_value=None, new_value=None)
+
+        instructor = Instructor.objects.filter(user=user).first()
+        if instructor is not None:
+            instructor.phone = instructor.email = instructor.availability = ""
+            instructor.status = "inactive"
+            instructor.user = None
+            instructor.save()
+
+        # journal d'audit : la trace des actions reste, sans le nom ni l'e-mail
+        AuditLog.objects.filter(user=user).update(user_label=DELETED_LABEL, ip_address=None)
+        AuditLog.objects.filter(user_label=old_label).update(user_label=DELETED_LABEL)
+        AuditLog.objects.filter(model="accounts.User", object_id=str(user.pk)).update(
+            object_repr=DELETED_LABEL, old_value=None, new_value=None)
+        AuditLog.objects.filter(new_value__email=old_email).update(new_value=None)
+
+        user.email = f"supprime-{user.pk}@compte-supprime.invalid"
+        user.first_name, user.last_name, user.phone = "", "", ""
+        user.voice_enabled, user.voice_pin_hash = False, ""
+        user.email_verified = user.phone_verified = False
+        user.organization = user.agency = None
+        user.is_active = False
+        user.set_unusable_password()
+        user.save()

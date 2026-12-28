@@ -11,7 +11,7 @@ import logging
 
 from django.core.mail import send_mail
 
-from .messaging import send_text
+from .messaging import is_configured, send_text
 from .models import DEFAULT_ALERT_CHANNELS, AlertSetting, Notification
 
 logger = logging.getLogger("akwaba.notify")
@@ -45,27 +45,41 @@ def _resolve_channels(user, event, fallback):
     return tuple(setting.channels or []), setting.is_active, setting
 
 
-def notify(user, event, title, message="", channels=("inapp",)):
+def notify(user, event, title, message="", channels=("inapp",), external_message=None, use_settings=True,
+           whatsapp_template=None):
+    """`external_message` : texte envoyé par e-mail / SMS / WhatsApp à la place de `message` (qui reste celui de la
+    notification affichée dans l'application). Sert aux liens de paiement sur le site : les applications des stores
+    ne doivent pas renvoyer vers un autre moyen d'achat, mais un message hors de l'application le peut."""
     if user is None:
         return []
-    channels, active, setting = _resolve_channels(user, event, channels or DEFAULT_ALERT_CHANNELS.get(event, ("inapp",)))
+    if use_settings:
+        channels, active, setting = _resolve_channels(user, event, channels or DEFAULT_ALERT_CHANNELS.get(event, ("inapp",)))
+    else:   # envoi manuel (ex. relance groupée du secrétariat) : les canaux choisis par l'expéditeur s'appliquent tels quels
+        channels, active, setting = tuple(channels or ()), True, None
     if not active or not channels:
         return []
-    title, message = _render(setting, title, message, getattr(user, "first_name", ""))
+    name = getattr(user, "first_name", "")
+    raw_title = title
+    title, message = _render(setting, raw_title, message, name)
+    outside = _render(setting, raw_title, external_message, name)[1] if external_message else message
     created = []
     for ch in channels:
+        text = message if ch == "inapp" else outside
         status = "sent"
         try:
             if ch == "email" and user.email:
-                send_mail(title, message, None, [user.email], fail_silently=True)
+                send_mail(title, text, None, [user.email], fail_silently=True)
             elif ch in ("sms", "whatsapp"):
-                send_text(ch, getattr(user, "phone", ""), f"{title}\n{message}".strip())
+                ok = send_text(ch, getattr(user, "phone", ""), f"{title}\n{text}".strip(),
+                               template=whatsapp_template if ch == "whatsapp" else None)
+                # "logged" : aucun fournisseur réglé (message seulement journalisé) ; "failed" : refusé ou numéro absent
+                status = "sent" if ok else ("failed" if is_configured(ch) or not getattr(user, "phone", "") else "logged")
             elif ch == "push":
                 logger.info("[push] -> %s : %s", user.pk, title)
         except Exception:  # pragma: no cover
             status = "failed"
         created.append(Notification.objects.create(
-            user=user, channel=ch, event=event, title=title, message=message, status=status))
+            user=user, channel=ch, event=event, title=title, message=text, status=status))
     return created
 
 

@@ -93,6 +93,7 @@ auth_patterns = [
     path("logout/", acc.LogoutView.as_view()),
     path("me/", acc.MeView.as_view()),
     path("change-password/", acc.ChangePasswordView.as_view()),
+    path("delete-account/", acc.DeleteAccountView.as_view()),
     path("forgot-password/", acc.ForgotPasswordView.as_view()),
     path("reset-password/", acc.ResetPasswordView.as_view()),
     path("verify/request/", acc.RequestVerificationView.as_view()),

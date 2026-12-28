@@ -73,7 +73,7 @@ DEFAULT_ALERT_CHANNELS = {
     "individual_quote": ["inapp"], "quote_request": ["inapp"], "recycling_reminder": ["email", "whatsapp"],
     "new_lesson": ["inapp", "sms"], "planning_change": ["inapp", "sms"], "result": ["inapp"], "exam_result": ["inapp"],
     "certificate_ready": ["inapp", "email", "sms"], "payment_confirmed": ["inapp", "sms"], "schedule_settled": ["inapp"],
-    "installment_due_soon": ["inapp", "sms"], "installment_late": ["inapp", "sms"], "subscription_active": ["inapp"],
+    "installment_due_soon": ["inapp", "sms", "whatsapp", "email"], "installment_late": ["inapp", "sms", "whatsapp", "email"], "subscription_active": ["inapp"],
     "subscription_failed": ["inapp"], "subscription_expiring": ["inapp", "sms"], "subscription_suspended": ["inapp", "sms"],
     "verification": ["email", "sms"],
     "payment_failed": ["inapp"], "payment_received": ["inapp"], "payment_reminder": ["inapp", "sms", "whatsapp"],

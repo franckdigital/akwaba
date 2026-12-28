@@ -223,18 +223,27 @@ def send_installment_reminders(today=None):
     today = today or timezone.localdate()
     sent = 0
     for inst in Installment.objects.filter(paid_amount__lt=F("amount"), due_date__lte=today + timedelta(days=3)).select_related(
-            "invoice__learner__user"):
+            "invoice__learner__user", "invoice__school"):
         learner = inst.invoice.learner
         if not learner or not learner.user:
             continue
+        # noms d'événements = ceux réglables dans l'admin (AlertSetting) : installment_due_soon / installment_late
         if inst.due_date < today:
             event, title = "installment_late", "Échéance en retard"
         elif inst.due_date == today:
-            event, title = "installment_today", "Échéance du jour"
+            event, title = "installment_due_soon", "Échéance du jour"
         else:
-            event, title = "installment_soon", "Échéance prochaine"
-        notify(learner.user, event, title, f"{int(inst.balance)} FCFA à régler avant le {inst.due_date:%d/%m/%Y}.",
-               channels=("inapp", "sms"))
+            event, title = "installment_due_soon", "Échéance prochaine"
+        text = f"{int(inst.balance)} FCFA à régler avant le {inst.due_date:%d/%m/%Y}."
+        # Le lien de paiement en ligne ne part que par e-mail / SMS / WhatsApp, jamais dans la notification
+        # affichée par l'application mobile (règle 3.1.3 d'Apple, même principe chez Google Play).
+        link = f"{text} Payez en ligne (Mobile Money ou carte) : {settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"
+        school = inst.invoice.school
+        due = f"échéance du {inst.due_date:%d/%m/%Y}" + (", en retard" if inst.due_date < today else "")
+        notify(learner.user, event, title, text, channels=None, external_message=link,
+               whatsapp_template=cash_services.payment_template(
+                   learner.user.first_name, inst.balance, school.commercial_name or school.legal_name, due,
+                   f"{settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"))
         sent += 1
     return sent
 

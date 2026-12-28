@@ -53,6 +53,12 @@ class InvoiceSerializer(BaseModelSerializer):
     organization_name = serializers.CharField(source="organization.name", read_only=True, default=None)
     display_status = serializers.SerializerMethodField()
     is_overdue = serializers.SerializerMethodField()
+    # Facture d'un abonnement (contenu numérique) : les applications iOS / Android ne la font pas payer
+    # (règles des stores) ; les factures de formation, service rendu en agence, restent payables partout.
+    is_subscription = serializers.SerializerMethodField()
+
+    def get_is_subscription(self, inv):
+        return hasattr(inv, "subscription_order")
 
     def get_is_overdue(self, inv):
         return cash_services.is_overdue(inv)
@@ -114,7 +120,7 @@ class InvoiceViewSet(ScopedModelViewSet):
     org_lookup = "organization"
     learner_lookup = "learner__user"
     action_verbs = {"pdf": "print", "installments": "create", "convert": "create", "credit_note": "create", "pay": "view",
-                    "unpaid": "view", "remind": "create", "reminders": "view", "send": "print", "discount": "create"}
+                    "unpaid": "view", "remind": "create", "remind_bulk": "create", "reminders": "view", "send": "print", "discount": "create"}
     filterset_fields = ["kind", "status", "learner", "organization", "contract", "cohort", "school"]
     search_fields = ["number", "title", "learner__last_name", "learner__first_name", "organization__name"]
 
@@ -138,6 +144,25 @@ class InvoiceViewSet(ScopedModelViewSet):
         log = cash_services.send_reminder(inv, request.user, tuple(request.data.get("channels") or ("inapp", "sms")), request.data.get("message", ""))
         audit.log(request, "payment_reminder", inv, new={"channels": log.channels})
         return Response({"sent_at": log.sent_at, "channels": log.channels, "message": log.message}, status=201)
+
+    @action(detail=False, methods=["post"], url_path="remind-bulk")
+    def remind_bulk(self, request):
+        """Relance groupée : {numbers: [n° de facture], channels: ["email", ...], message?}. Un message par apprenant."""
+        if request.user.role in (LEARNER,) or request.user.role.startswith("org_"):
+            raise PermissionDenied("Réservé à l'administration.")
+        numbers = request.data.get("numbers") or []
+        if not isinstance(numbers, list) or not numbers:
+            raise serializers.ValidationError({"numbers": "Sélectionnez au moins une facture."})
+        if len(numbers) > 500:
+            raise serializers.ValidationError({"numbers": "500 factures au maximum par envoi."})
+        invoices = [i for i in self.get_queryset().filter(number__in=numbers, kind=Invoice.INVOICE)
+                    .exclude(status__in=["draft", "cancelled", "paid"]).select_related("learner__user", "organization", "school")
+                    if i.balance > 0]
+        channels = request.data.get("channels") or ["email"]
+        result = cash_services.send_grouped_reminders(request.user, invoices, channels, str(request.data.get("message", ""))[:1000])
+        audit.log(request, "payment_reminder_bulk", new={"learners": result["learners"], "invoices": result["invoices"],
+                                                         "channels": channels})
+        return Response(result, status=201)
 
     @action(detail=True, methods=["post"])
     def discount(self, request, pk=None):

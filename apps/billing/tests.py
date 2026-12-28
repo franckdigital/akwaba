@@ -636,3 +636,102 @@ class ContactFormTests(CashBase):
         stranger = mk_user("s2@b.ci", "secretary", self.other)
         self.assertEqual(self.api(stranger).get("/api/contact-messages/").json()["count"], 0)
         self.assertEqual(self.api(self.learner.user).get("/api/contact-messages/").status_code, 403)
+
+
+class StoreRulesTests(CashBase):
+    """Règles des stores : facture d'abonnement repérable par l'app mobile ; lien de paiement uniquement hors application."""
+
+    def test_invoice_flags_subscription(self):
+        from apps.schools.models import Plan
+        from apps.subscriptions.models import SubscriptionOrder
+        plan = Plan.objects.create(audience="individual", school=self.school, name="Permis B annuel", price=50000)
+        sub_inv = Invoice.objects.create(school=self.school, learner=self.learner, total=50000, title="Abonnement")
+        SubscriptionOrder.objects.create(school=self.school, audience="individual", plan=plan, learner=self.learner,
+                                         amount=50000, invoice=sub_inv)
+        rows = self.api(self.learner.user).get("/api/invoices/").json()
+        rows = rows.get("results", rows)
+        flags = {r["id"]: r["is_subscription"] for r in rows}
+        self.assertTrue(flags[sub_inv.pk])
+        self.assertFalse(flags[self.invoice.pk])     # facture de formation : payable dans l'application
+
+    def test_installment_reminder_link_only_outside_app(self):
+        from apps.billing.services import make_installments, send_installment_reminders
+        today = timezone.localdate()
+        make_installments(self.invoice, 3, today - timedelta(days=2))
+        self.assertGreaterEqual(send_installment_reminders(today), 1)
+        notes = Notification.objects.filter(user=self.learner.user)
+        self.assertEqual({n.event for n in notes}, {"installment_late"})
+        link = f"{settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"
+        inapp = notes.filter(channel="inapp")
+        self.assertTrue(inapp.exists())
+        self.assertFalse(any(link in n.message for n in inapp))
+        outside = notes.exclude(channel="inapp")
+        self.assertEqual(set(outside.values_list("channel", flat=True)), {"sms", "whatsapp", "email"})
+        self.assertTrue(all(link in n.message for n in outside))
+
+    def test_upcoming_installment_uses_admin_event_name(self):
+        from apps.billing.services import make_installments, send_installment_reminders
+        today = timezone.localdate()
+        make_installments(self.invoice, 2, today + timedelta(days=2))
+        send_installment_reminders(today)
+        self.assertEqual(set(Notification.objects.filter(user=self.learner.user).values_list("event", flat=True)),
+                         {"installment_due_soon"})
+
+
+class GroupedReminderTests(CashBase):
+    """Relance groupée du secrétariat : un e-mail personnalisé par apprenant, factures regroupées, historique tenu."""
+
+    def setUp(self):
+        super().setUp()
+        self.secretary = mk_user("sec@a.ci", "secretary", self.school)
+        self.inv2 = Invoice.objects.create(school=self.school, learner=self.learner, total=20000, title="Recyclage")
+        lu = mk_user("b@a.ci", "learner", self.school)
+        self.learner2 = Learner.objects.create(user=lu, school=self.school, training=self.training, first_name="Yao", last_name="Kouassi",
+                                               category="B", phone="0722222222", email="b@a.ci")
+        self.inv3 = Invoice.objects.create(school=self.school, learner=self.learner2, total=90000, title="Formation B")
+        self.paid = Invoice.objects.create(school=self.school, learner=self.learner2, total=0, title="Soldée")
+
+    def test_one_email_per_learner_with_all_invoices(self):
+        from django.core import mail
+        from apps.billing.models import ReminderLog
+        from apps.billing.services import make_installments
+        make_installments(self.invoice, 3, timezone.localdate())
+        numbers = [self.invoice.number, self.inv2.number, self.inv3.number, self.paid.number]
+        r = self.api(self.secretary).post("/api/invoices/remind-bulk/", {"numbers": numbers, "channels": ["email", "inapp"],
+                                                                         "message": "Examen le 15 janvier."}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()["learners"], r.json()["invoices"]), (2, 3))
+        self.assertEqual(len(mail.outbox), 2)
+        awa = next(m for m in mail.outbox if m.to == [self.learner.user.email])
+        self.assertIn(self.invoice.number, awa.body)
+        self.assertIn(self.inv2.number, awa.body)
+        self.assertNotIn(self.inv3.number, awa.body)            # chacun ne voit que ses propres factures
+        self.assertIn("170000 FCFA", awa.body)
+        self.assertIn("prochaine échéance", awa.body)
+        self.assertIn("Examen le 15 janvier.", awa.body)
+        link = f"{settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"
+        self.assertIn(link, awa.body)
+        inapp = Notification.objects.filter(user=self.learner.user, channel="inapp")
+        self.assertTrue(inapp.exists())
+        self.assertFalse(any(link in n.message for n in inapp))  # pas de lien de paiement dans l'application
+        self.assertEqual(ReminderLog.objects.filter(invoice__in=[self.invoice, self.inv2, self.inv3]).count(), 3)
+
+    def test_learner_without_email_is_reported(self):
+        from django.core import mail
+        self.learner2.user.email = ""
+        User.objects.filter(pk=self.learner2.user.pk).update(email="")
+        r = self.api(self.secretary).post("/api/invoices/remind-bulk/", {"numbers": [self.inv3.number]}, format="json")
+        self.assertEqual(r.json()["learners"], 0)
+        self.assertEqual(len(r.json()["skipped"]), 1)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_learner_cannot_bulk_remind(self):
+        r = self.api(self.learner.user).post("/api/invoices/remind-bulk/", {"numbers": [self.invoice.number]}, format="json")
+        self.assertEqual(r.status_code, 403)
+
+    def test_other_school_invoices_ignored(self):
+        foreign_user = mk_user("x@b.ci", "learner", self.other)
+        foreign = Learner.objects.create(user=foreign_user, school=self.other, first_name="X", last_name="Y", category="B")
+        inv = Invoice.objects.create(school=self.other, learner=foreign, total=1000, title="B")
+        r = self.api(self.secretary).post("/api/invoices/remind-bulk/", {"numbers": [inv.number]}, format="json")
+        self.assertEqual(r.json()["learners"], 0)

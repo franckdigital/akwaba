@@ -205,6 +205,23 @@ class ResetPasswordView(APIView):
         return Response({"detail": "Mot de passe réinitialisé."})
 
 
+class DeleteAccountView(APIView):
+    """Suppression du compte par son titulaire (application mobile et site) : mot de passe exigé, effet immédiat."""
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        user = request.user
+        if user.role not in (LEARNER, INSTRUCTOR):
+            return Response({"detail": "Ce compte est géré par votre organisation : demandez sa suppression à votre administrateur."}, status=403)
+        if not user.check_password(request.data.get("password") or ""):
+            return Response({"detail": "Mot de passe incorrect."}, status=400)
+        user_id, school_id = user.pk, user.school_id
+        acc_services.delete_account(user)
+        audit.log(None, "account_deleted", model="accounts.User", new={"id": user_id}, school_id=school_id)
+        return Response({"detail": "Votre compte et vos données personnelles ont été supprimés."})
+
+
 class RequestVerificationView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "verify"

@@ -480,6 +480,81 @@ def send_reminder(invoice, user, channels=("inapp", "sms"), message=""):
     return ReminderLog.objects.create(school=invoice.school, invoice=invoice, channels=list(channels), message=text, sent_by=user)
 
 
+REMINDER_CHANNELS = ("email", "whatsapp", "sms", "inapp")
+
+
+def payment_template(first_name, total, school_name, due, link):
+    """Modèle WhatsApp « rappel_paiement » (à faire approuver par Meta, catégorie Utilité, français) :
+    Bonjour {{1}}, sauf erreur de notre part, il vous reste {{2}} FCFA à régler à {{3}} ({{4}}). Vous pouvez payer
+    en ligne par Mobile Money ou carte depuis votre espace : {{5}} ou à l'agence. Si vous avez déjà payé, merci de
+    ne pas tenir compte de ce message."""
+    from django.conf import settings
+    return (settings.WHATSAPP_TEMPLATE_PAYMENT, [first_name or "cher apprenant", f"{int(total):,}".replace(",", " "),
+                                                 school_name, due, link])
+
+
+def send_grouped_reminders(user, invoices, channels=("email",), message=""):
+    """Relance groupée du secrétariat : UN message personnalisé par apprenant, qui récapitule toutes ses factures
+    restant dues (reste à payer, prochaine échéance) avec le lien de paiement en ligne. Le lien ne figure que dans
+    les messages envoyés hors de l'application (e-mail / SMS / WhatsApp), jamais dans la notification affichée par
+    l'application mobile (règles des stores). Chaque facture relancée est inscrite dans son historique de relances."""
+    from django.conf import settings
+    from .models import ReminderLog
+    channels = [c for c in channels if c in REMINDER_CHANNELS] or ["email"]
+    link = f"{settings.PUBLIC_WEB_URL.rstrip('/')}/my-subscription"
+    by_learner, skipped, failed = {}, [], []
+    for inv in invoices:
+        if inv.learner and inv.learner.user_id:
+            by_learner.setdefault(inv.learner_id, []).append(inv)
+        else:
+            who = inv.organization.name if inv.organization_id else (inv.learner.full_name if inv.learner else "")
+            skipped.append({"who": who, "invoice": inv.number, "reason": "Aucun compte apprenant à prévenir"})
+    sent = []
+    for invs in by_learner.values():
+        learner = invs[0].learner
+        u = learner.user
+        usable = [c for c in channels if c == "inapp" or (c == "email" and u.email) or (c in ("sms", "whatsapp") and u.phone)]
+        if not usable:
+            missing = "adresse e-mail" if channels == ["email"] else "coordonnées pour les canaux choisis"
+            skipped.append({"who": learner.full_name, "invoice": ", ".join(i.number for i in invs), "reason": f"Pas d'{missing}"})
+            continue
+        total = sum(int(i.balance) for i in invs)
+        lines, first_due = [], None
+        for i in invs:
+            line = f"- Facture {i.number}{f' ({i.title})' if i.title else ''} : reste {int(i.balance)} FCFA"
+            nxt = next((t for t in i.installments.order_by("number") if t.paid_amount < t.amount), None)
+            if nxt:
+                line += f", prochaine échéance le {nxt.due_date:%d/%m/%Y} ({int(nxt.amount - nxt.paid_amount)} FCFA)"
+                if first_due is None or nxt.due_date < first_due.due_date:
+                    first_due = nxt
+            lines.append(line)
+        school = invs[0].school
+        name = school.commercial_name or school.legal_name
+        extra = f"\n\n{message.strip()}" if (message or "").strip() else ""
+        outside = (f"Bonjour {u.first_name or learner.first_name},\n\n"
+                   f"Sauf erreur de notre part, il vous reste {total} FCFA à régler :\n" + "\n".join(lines) + extra +
+                   f"\n\nPayez en ligne (Mobile Money ou carte) depuis votre espace : {link}\n"
+                   "Vous pouvez aussi régler à l'agence.\n\n"
+                   "Si vous avez déjà payé, merci de ne pas tenir compte de ce message.\n\n"
+                   f"Le secrétariat — {name}")
+        inside = f"Il vous reste {total} FCFA à régler ({len(invs)} facture{'s' if len(invs) > 1 else ''})."
+        due = (f"prochaine échéance le {first_due.due_date:%d/%m/%Y} : {int(first_due.amount - first_due.paid_amount)} FCFA"
+               if first_due else f"{len(invs)} facture{'s' if len(invs) > 1 else ''} à solder")
+        notes = notify(u, "payment_reminder", "Rappel de paiement", inside, channels=tuple(usable),
+                       external_message=outside, use_settings=False,
+                       whatsapp_template=payment_template(u.first_name or learner.first_name, total, name, due, link))
+        for i in invs:
+            ReminderLog.objects.create(school=i.school, invoice=i, channels=usable, message=outside, sent_by=user)
+        for n in notes:
+            if n.status != "sent":
+                failed.append({"who": learner.full_name, "channel": n.channel,
+                               "reason": "Aucun fournisseur configuré (message seulement journalisé)" if n.status == "logged"
+                               else "Refusé par le fournisseur ou numéro manquant"})
+        sent.append({"who": learner.full_name, "invoices": len(invs), "channels": usable})
+    return {"learners": len(sent), "invoices": sum(s["invoices"] for s in sent), "sent": sent, "skipped": skipped,
+            "failed": failed}
+
+
 @transaction.atomic
 def apply_discount(invoice, user, amount, reason):
     """Remise accordée sur une facture : réduit le total (jamais en dessous de ce qui est déjà payé) et l'échéancier."""
