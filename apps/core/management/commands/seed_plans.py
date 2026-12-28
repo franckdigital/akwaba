@@ -13,10 +13,10 @@ PLANS = [
     ("school", "Premium", "Réseau d'auto-écoles, volumes élevés.", 150000, "monthly",
      dict(max_learners=5000, max_instructors=50, max_agencies=20, max_cohorts=200, features=["5 000 apprenants", "50 moniteurs", "20 agences", "Support prioritaire"])),
     # --- Particuliers
-    ("individual", "Découverte", "Accès aux QCM d'entraînement pendant 1 mois.", 5000, "monthly",
-     dict(includes_exams=False, includes_courses=True, sort_order=1, features=["QCM d'entraînement illimités", "Corrections détaillées", "Suivi de progression"])),
-    ("individual", "Réussite", "QCM + examen final pendant 3 mois.", 12000, "quarterly",
-     dict(is_featured=True, sort_order=2, features=["QCM d'entraînement illimités", "Examen final + certificat", "Cours théoriques", "Suivi de progression"])),
+    ("individual", "Découverte", "Accès aux tests d'entraînement pendant 1 mois.", 5000, "monthly",
+     dict(includes_exams=False, includes_courses=True, sort_order=1, features=["Tests d'entraînement illimités", "Corrections détaillées", "Suivi de progression"])),
+    ("individual", "Réussite", "Tests + examen final pendant 3 mois.", 12000, "quarterly",
+     dict(is_featured=True, sort_order=2, features=["Tests d'entraînement illimités", "Examen final + certificat", "Cours théoriques", "Suivi de progression"])),
     ("individual", "Permis B — Annuel", "Accès complet 12 mois, catégorie Permis B.", 35000, "yearly",
      dict(category="B", sort_order=3, features=["Tout le plan Réussite", "12 mois d'accès", "Tarif préférentiel"])),
     # --- Entreprises et établissements (cohortes + places)

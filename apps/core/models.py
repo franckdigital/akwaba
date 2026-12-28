@@ -41,7 +41,7 @@ ALERT_EVENTS = [
     ("recycling_reminder", "Relance recyclage (candidat)"),
     ("new_lesson", "Nouvelle séance programmée"),
     ("planning_change", "Changement de planning"),
-    ("result", "Résultat de QCM"),
+    ("result", "Résultat de test"),
     ("exam_result", "Résultat d'examen"),
     ("certificate_ready", "Certificat disponible"),
     ("payment_confirmed", "Paiement confirmé"),

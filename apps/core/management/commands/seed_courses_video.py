@@ -102,7 +102,7 @@ def build_slides(data):
     points = data["key_points"]
     for i in range(0, len(points), 3):
         slides.append(dict(kicker="À retenir", title="Les points essentiels", lines=[_short(p, 150) for p in points[i:i + 3]]))
-    slides.append(dict(kicker="Et maintenant ?", title="Passez au support PDF puis au QCM", lines=["Lisez le support de cours.", "Entraînez-vous avec les QCM du code.", "Passez l'examen blanc quand vous êtes prêt(e)."]))
+    slides.append(dict(kicker="Et maintenant ?", title="Passez au support PDF puis au test", lines=["Lisez le support de cours.", "Entraînez-vous avec les tests du code.", "Passez l'examen blanc quand vous êtes prêt(e)."]))
     footer = "Auto-École Akwaba Treichville"
     return [_slide(theme, s["kicker"], s["title"], s["lines"], footer, n, len(slides)) for n, s in enumerate(slides, 1)], len(slides)
 

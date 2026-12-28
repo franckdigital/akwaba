@@ -211,5 +211,5 @@ class Command(BaseCommand):
                 im.save(update_fields=["file_size"])
             CourseMaterial.objects.create(course=course, material_type="text", title="À retenir", order=3, is_required=True, duration_minutes=3,
                                           text="\n".join("• " + p for p in data["key_points"]),
-                                          description="Les points essentiels avant de passer le QCM.")
+                                          description="Les points essentiels avant de passer le test.")
         self.stdout.write(self.style.SUCCESS(f"{total} cours prêts ({created} créés)."))

@@ -22,13 +22,13 @@ class School(TimeStamped):
         "Zones géographiques couvertes", default=list, blank=True,
         help_text="Ex: [\"Abidjan\"]. Une inscription en ligne dont la zone déclarée n'y figure pas est refusée (§4.1/§5.1). Vide = aucune restriction.")
     multi_agency = models.BooleanField("Fonctionne avec plusieurs agences (sites)", default=False)
-    exam_min_average = models.PositiveSmallIntegerField("Score moyen requis aux QCM pour accéder aux examens blancs (%)", default=60)
+    exam_min_average = models.PositiveSmallIntegerField("Score moyen requis aux tests pour accéder aux examens blancs (%)", default=60)
     payment_rules = models.TextField("Règles de paiement", blank=True)
     exam_rules = models.TextField("Règles d'examen", blank=True)
     certificate_settings = models.JSONField(default=dict, blank=True)
     signatory_name = models.CharField("Signataire du certificat", max_length=150, blank=True)
     subscription_required = models.BooleanField(
-        "Abonnement obligatoire pour accéder aux QCM / examens", default=False)
+        "Abonnement obligatoire pour accéder aux tests / examens", default=False)
     is_active = models.BooleanField(default=True)
 
     class Meta:

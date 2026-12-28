@@ -645,7 +645,7 @@ class QuestionViewSet(ScopedModelViewSet):
         diffs = {"easy": "Facile", "medium": "Moyen", "hard": "Difficile"}
         wb = Workbook()
         ws = wb.active
-        ws.title = "QCM"
+        ws.title = "Questions"
         ws.append(services.COLUMNS + services.OPTIONAL_COLUMNS)
         for q in self.filter_queryset(self.get_queryset()).prefetch_related("choices"):
             ch = list(q.choices.all())

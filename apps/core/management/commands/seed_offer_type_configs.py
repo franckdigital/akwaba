@@ -28,7 +28,7 @@ from apps.schools.models import Plan, School
 DEFAULTS = [
     ("new_license", "Nouveau permis de conduire",
      "Vous n'avez pas encore de permis de conduire : préparez-le avec Auto-École Akwaba Treichville.", 150000,
-     ["Cours théoriques (code de la route)", "QCM d'entraînement illimités", "Séances de conduite pratique",
+     ["Cours théoriques (code de la route)", "Tests d'entraînement illimités", "Séances de conduite pratique",
       "Accompagnement jusqu'à l'examen"], True, True, True),
     ("extension", "Extension de catégorie",
      "Vous avez déjà un permis de conduire et souhaitez ajouter une catégorie.", 80000,
@@ -36,7 +36,7 @@ DEFAULTS = [
       "Séances de conduite pratique", "Accompagnement jusqu'à l'examen"], True, True, True),
     ("theory_refresh", "Recyclage théorique",
      "Remettez à niveau vos connaissances du code de la route.", 15000,
-     ["Modules au choix", "QCM d'entraînement illimités", "Mise à jour réglementaire"], True, True, False),
+     ["Modules au choix", "Tests d'entraînement illimités", "Mise à jour réglementaire"], True, True, False),
     ("practical_refresh", "Recyclage pratique",
      "Remettez à niveau votre conduite avec un moniteur.", 90000,
      ["Séances avec un moniteur", "Forfaits par module", "Évaluation de progression"], False, False, False),

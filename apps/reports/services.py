@@ -292,7 +292,7 @@ def _progress_rows(user, params):
     for l in qs[:500]:
         p = learner_progress(l)
         rows.append([l.matricule, l.full_name, p["progress_percent"], p["quizzes_done"], p["average_percent"], p["success_rate"]])
-    return (["Matricule", "Apprenant", "Progression %", "QCM réalisés", "Score moyen %", "Taux de réussite %"], rows)
+    return (["Matricule", "Apprenant", "Progression %", "Tests réalisés", "Score moyen %", "Taux de réussite %"], rows)
 
 
 def _expense_rows(user, params):
@@ -357,7 +357,7 @@ REPORTS = {
     "unpaid": ("Impayés", _unpaid_rows, "invoices"),
     "trainings": ("Formations", _training_rows, "trainings"),
     "exams": ("Examens", _attempt_rows(True), "attempts"),
-    "quiz_results": ("Résultats QCM", _attempt_rows(False), "attempts"),
+    "quiz_results": ("Résultats des tests", _attempt_rows(False), "attempts"),
     "certificates": ("Certificats", _certificate_rows, "certificates"),
     "progress": ("Progression", _progress_rows, "learners"),
     "expenses": ("Dépenses", _expense_rows, "expenses"),

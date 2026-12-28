@@ -592,7 +592,7 @@ class QcmAdminTests(Base):
             buf = BytesIO(r.content)
             buf.name = "t.xlsx"
             from openpyxl import load_workbook
-            self.assertEqual(load_workbook(BytesIO(r.content)).sheetnames, ["QCM", "Valeurs autorisées", "Mode d'emploi"])
+            self.assertEqual(load_workbook(BytesIO(r.content)).sheetnames, ["Questions", "Valeurs autorisées", "Mode d'emploi"])
             if expected:
                 rep = c.post("/api/questions/import/", {"file": buf}, format="multipart").json()
                 self.assertEqual((rep["total"], rep["valid"], rep["error_count"]), (expected, expected, 0))  # les exemples sont tous valides

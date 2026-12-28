@@ -74,7 +74,7 @@ def start_attempt(quiz, learner):
         e = exam_eligibility(learner)
         if not e["eligible"]:
             raise PermissionDenied(
-                f"Examens blancs verrouillés : votre score moyen aux QCM est de {e['average']} % sur {e['quizzes_done']} QCM "
+                f"Examens blancs verrouillés : votre score moyen aux tests est de {e['average']} % sur {e['quizzes_done']} test(s) "
                 f"terminé(s) ; {e['required']} % sont requis. Entraînez-vous encore !")
         # §5.2 — palier de paiement (candidat individuel ; une collectivité a accès complet ;
         # aucune facturation de formation => palier non applicable, comportement historique conservé).
@@ -339,7 +339,7 @@ INSTRUCTIONS = [
 ]
 
 RULES = [
-    "La première ligne de l'onglet « QCM » contient les en-têtes : ne les renommez pas et ne les déplacez pas (l'ordre des colonnes peut changer).",
+    "La première ligne de l'onglet « Questions » contient les en-têtes : ne les renommez pas et ne les déplacez pas (l'ordre des colonnes peut changer).",
     "Une ligne = une question. Les lignes vides sont ignorées.",
     "Réponse unique : exactement UNE bonne réponse (ex. B). Choix multiple : une ou plusieurs (ex. A,C). Vrai/Faux : Vrai ou Faux.",
     "La bonne réponse doit correspondre à une proposition renseignée (répondre D alors que D est vide est une erreur).",
@@ -359,7 +359,7 @@ def build_template(blank=False):
 
     wb = Workbook()
     ws = wb.active
-    ws.title = "QCM"
+    ws.title = "Questions"
     headers = COLUMNS + OPTIONAL_COLUMNS
     ws.append(headers)
     required = {"Code", "Permis", "Type", "Question", "Bonne réponse"}
@@ -410,7 +410,7 @@ def build_template(blank=False):
     dv("D", len(diffs)).add("M2:M2000")
 
     ins = wb.create_sheet("Mode d'emploi")
-    ins.append(["MODÈLE D'IMPORT DES QUESTIONS QCM — MODE D'EMPLOI"])
+    ins.append(["MODÈLE D'IMPORT DES QUESTIONS DES TESTS — MODE D'EMPLOI"])
     ins["A1"].font = Font(bold=True, size=14, color="E02027")
     ins.append([])
     ins.append(["Colonne", "Obligatoire", "Description", "Valeurs acceptées", "Exemple"])
@@ -438,7 +438,8 @@ def _read_rows(fileobj):
         wb = load_workbook(fileobj, data_only=True)
     except Exception:
         raise ValidationError({"file": "Fichier Excel (.xlsx) illisible."})
-    ws = wb["QCM"] if "QCM" in wb.sheetnames else wb.worksheets[0]
+    sheet = next((n for n in ("Questions", "QCM") if n in wb.sheetnames), None)   # « QCM » : anciens modèles
+    ws = wb[sheet] if sheet else wb.worksheets[0]
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         raise ValidationError({"file": "Fichier vide."})

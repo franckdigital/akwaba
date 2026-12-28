@@ -34,7 +34,7 @@ class Command(BaseCommand):
 
         themes = sorted({q["theme"] for q in QUESTIONS})
         Quiz.objects.update_or_create(
-            school=None, title="QCM d'entraînement — Code de la route", is_exam=False,
+            school=None, title="Test d'entraînement — Code de la route", is_exam=False,
             defaults={"description": "Tirage aléatoire parmi toute la banque de questions.", "category": "B", "mode": Quiz.RANDOM,
                       "themes": themes, "difficulties": ["easy", "medium", "hard"], "num_questions": 20, "duration_minutes": 25,
                       "points_per_question": 1, "max_attempts": 3, "shuffle": True, "show_corrections": True, "is_published": True},
